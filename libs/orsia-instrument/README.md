@@ -1,34 +1,101 @@
 # Orsia Instrument
 
-Evaluate absolute pixel sensitivity and predict mean signal photoelectrons from spectral radiance at the entrance pupil. Choose one of the built-in instrument models below, or supply your own `OpticalInstrument` model. Simulate digital numbers (DN) and calibrate native radiance by identified detector read. A full detector image is an acquisition with one read per pixel of that detector. The runtime dependencies are NumPy, SciPy and [Orsia Foundations](../orsia-foundations/README.md). The package targets CPython 3.14 free-threaded.
+Convert decoded detector counts to radiance, or predict the counts a proposed instrument would record. Both workflows use the same read schedule. A read identifies a physical pixel and a time, so you can process repeated visits to one pixel and gaps in the data.
 
-A custom model can raise `orsia_instrument.instruments.optical_instrument.OpticalCoverageError` if an otherwise contributing sample lacks dated characterization. The native charge, simulator and response then mark dependent reads unavailable. Return zero only for established zero transmission; a malformed response remains an error.
+- **With recorded data**, [calibrate the reads](#compute-radiance-by-read) and [geolocate each pixel](#geolocate-detector-coordinates) at the exposure time.
+- **With a proposed design**, [calculate the optical response](#assemble-the-camera), [plan exposures](#plan-an-acquisition) and [simulate noisy counts](#simulate-an-l0-acquisition-by-read) for a [scene](../orsia-scene/README.md).
+
+## Compute radiance by read
+
+**Example: distinguish a missing read from a dark signal.** Three pixels share one 10 ms exposure. The electronics add an offset of 10 digital numbers (DN). The gain is 2 electrons per DN. For this synthetic calibration, one unit of spectral radiance produces 10,000 electrons per read. Dark current and optical background are zero.
+
+![Read 0 gives 110 DN, or 200 signal electrons and radiance 0.02. Read 1 is missing. Read 2 equals the offset, so its radiance is a valid zero.](calibration.svg)
+
+```python
+from datetime import UTC, datetime
+import numpy as np
+from orsia_foundations.time import TimeInterval
+from orsia_instrument import AcquisitionPlan, Detector, regular_frames
+from orsia_instrument.calibration import RadiometricCalibration, calibrate
+from orsia_instrument.reads import DetectorReads, ReadSensitivity
+
+epoch = datetime(2026, 1, 1, tzinfo=UTC)
+detector = Detector("chip", (1, 3), (10e-6, 10e-6), quantum_efficiency=0.8)
+frames = regular_frames(detector, start_s=0, stop_s=0.01, exposure_duration_s=0.01)
+timing = AcquisitionPlan(epoch=epoch, detector=frames).resolve()
+raw = DetectorReads(
+    timing, dn=np.array([110, 0, 10], dtype=np.uint32),
+    received=np.array([True, False, True]), flags=np.zeros(3, dtype=np.uint32),
+)
+sensitivity = ReadSensitivity.resolve(
+    timing, 10_000, validity=TimeInterval(epoch, 0, 1),
+    quantity="radiance", unit="W m^-2 sr^-1 nm^-1", convention="flat spectrum per nm",
+)
+calibration = RadiometricCalibration(sensitivity, gain_e_per_dn=2, offset_dn=10, dark_rate_e_s=0)
+reads = calibrate(raw, calibration)
+print(reads.values)  # [0.02  nan 0.  ]
+print(reads.valid)   # [ True False  True]
+```
+
+The first value is `(110 - 10) * 2 / 10000 = 0.02` W m⁻² sr⁻¹ nm⁻¹. The zero stored in the second DN slot is a placeholder. Keep `received`, `valid`, `status` and the read positions when [assembling a band](../orsia-observations/README.md#band-placement-resampling-and-selection).
+
+Use the exact `ReadSchedule` instance for the counts and sensitivity. Calibration must cover the entire accumulation interval. For real reads, supply the measured gain and offset, mean dark current and sensitivity in electrons per output unit for your reference spectrum. Calibration subtracts cumulative mean dark and [optical background](#optical-background) charge before dividing by sensitivity.
+
+Set `RadiometricCalibration.thermal_model` and pass the estimated `temperatures` to `calibrate` for optical background correction. The calibration model and temperature type can differ from those used for simulation. Correction removes the estimated mean. It leaves shot noise in the measurement and preserves saturation flags.
+
+### Propagate calibration errors
+
+The optional `error_model(raw, values, valid, background)` receives the same `OpticalBackground` used for correction as its fourth argument. To include its shot noise, add `background.radiance_covariance(sensitivity, positions)` to the other covariance contributions for admitted reads. This fresh float64 matrix follows the requested position order. Two reads of the same pixel and reset share the charge variance accumulated through the earlier read. Divide this shared mean charge by the product of the two sensitivities to obtain the covariance in squared output units. Different pixels or resets contribute zero cross-covariance.
+
+### Compare a prediction with calibrated reads
+
+After [configuring an acquisition](#exposure-integration), use `acquisition.read_response(sensitivity).predict(scene)` to predict the calibrated values. The sensitivity must refer to the exact schedule instance used to configure the acquisition. Prediction uses the sensitivity at read time and can run before DN are available. An optional response attached to `CalibratedReads` must share the exact sensitivity record with calibration. Selecting response outputs preserves all preceding increments in the schedule. An unknown input remains unavailable. A shutter-closed read with a known prefix can have zero signal charge without representing scene radiance.
+
+## Native read axis
+
+`orsia_instrument.scheduling.ReadSchedule` describes every expected read in input order. Each read retains its physical pixel address, optional optical port label, accumulation bounds, collection stop and shutter windows. `collection_stop_s` repeats the end of optical collection for each read of a cycle in elapsed SI seconds. For a manually constructed schedule, omission means that collection continues through the last read in each cycle. The detector ID and local row and column identify the charge accumulator. Reads of the same pixel and reset share their optical history regardless of the presence of a port label. `DetectorReads` keeps missing samples on that axis, distinct from received zero counts. `CalibratedReads` keeps radiometric admission separate from support status and optional response or errors.
 
 ## Assemble the camera
 
-| Object | Data to supply |
-| --- | --- |
-| `EntranceOptics` | Effective focal length in metres, planar entrance pupil area in m² and absolute optical transmission. |
-| `OpticalFilter` | Absolute `transmission` as a `SpectralCurve`, a constant or a `TransmissionLaw`. A curve depends only on wavelength wherever this filter is used. Keep the incidence angle of a measurement with the calibration metadata. |
-| `FilterMosaic` | Rectangular grid with one `OpticalFilter` per block of native pixels and a common block shape. See [Model a filter mosaic](#model-a-filter-mosaic). |
-| `LinearVariableFilter` | Absolute `reference_transmission` as a `SpectralCurve`, its `reference_position_m`, the gradient `axis` and `gradient_nm_per_m`. See [Model a linear variable filter](#model-a-linear-variable-filter). |
-| `FabryPerotFilter` | Fixed mirror spacing in metres, cavity refractive index, equal mirror intensity reflectivity, and an absolute order-sorting `SpectralCurve`. See [Model a Fabry-Perot etalon](#model-a-fabry-perot-etalon). |
-| `Detector` | Detector ID, shape in rows and columns, centre-to-centre `pitch_xy_m` in metres, and `quantum_efficiency` (QE). Supply `active_size_xy_m` in metres if the rectangle that collects light is smaller than the pitch. If omitted, the active widths equal the pitch. QE is electrons per photon incident on the active rectangle. Correct full-pixel QE for any fill-factor loss already included before supplying it as active-area QE. |
-| `FocalPlaneArray` | One or more `DetectorPlacement` records with distinct detector IDs. Each placement gives the centre of local pixel `(0, 0)` as `origin_xy_m` in common focal-plane metres. Increasing column and row align with common +x and +y. Nominal grids may touch without overlapping. |
-| `FixedFilterImager` | One `OpticalFilter` shared across the FPA or a `FilterMosaic` repeated on each compatible detector grid. |
-| `LinearVariableFilterImager` | A `LinearVariableFilter` registered to the focal plane. |
-| `FabryPerotImager` | A `FabryPerotFilter` with its normal along the optical axis. |
-| `SlitSpectrometer` | Rectangular slit bounds, detector reference position, reference wavelength, signed magnifications and dispersion, and the detector-plane PSF. See [Model a slit spectrometer](#model-a-slit-spectrometer) for units and conventions. |
-| `SpatialHeterodyneSpectrometer` | Littrow calibration, angular row fields, input filter and output regions. See [Spatial heterodyne spectrometry](#spatial-heterodyne-spectrometry). |
-| `TwoBeamInterferometer` | Optical path difference and one or two `InterferometerOutputPort` calibrations on the same detector. See [Model a two-beam interferometer](#model-a-two-beam-interferometer). |
-| `PartiallySampledInterferometer` | One or more optical channels on disjoint detector regions, with time-stepped or simultaneous modulation. See [Model a partially sampled interferometer](#model-a-partially-sampled-interferometer). |
-| `GenericCamera` | `entrance`, `instrument`, and `fpa`, in that order. The instrument model determines how light reaches each pixel and validates its attachment to the entrance optics and detector. Supply timing and readout settings for each [simulated acquisition](#simulate-an-l0-acquisition-by-read). |
+**Example: check one pixel at the centre and half-maximum of a filter.** Use a 1 cm² entrance pupil, 80% objective transmission from 1640 to 1660 nm, a Gaussian filter with peak transmission 0.9 and detector quantum efficiency (QE) of 0.5 electrons per photon. The ideal point image falls entirely inside the pixel.
 
-Import `SpatialHeterodyneSpectrometer` from `orsia_instrument.instruments.spatial_heterodyne_spectrometer`. Import the other classes in the table, `InterferometerChannel`, `InterferometerOutputPort`, `OPDStrip`, `StripOPD` and `SteppedOPD` from `orsia_instrument`. You can import the filter classes and `TransmissionLaw` from either `orsia_instrument` or `orsia_instrument.filters`.
+```python
+from datetime import UTC, datetime
+import numpy as np
+from orsia_foundations import SpectralCurve
+from orsia_instrument import (
+    Detector, EntranceOptics, FixedFilterImager, FocalPlaneArray, GenericCamera,
+    IdealPointImage, OpticalFilter, gaussian_transmission, optical_response,
+)
 
-Each filter imager takes its specific `filter` and a pre-detector `optical_psf`. The optical axis meets the common plane at `(0, 0)` metres. Use `FocalPlaneArray.single(detector)` to place a single detector with the optical axis midway between the outer pixel centres, or pass `optical_axis_rc=(row, col)` as continuous local indices. `FilterBasedImager[F]` is the abstract base for the three filter imager classes.
+detector = Detector("chip", (1, 1), (10e-6, 10e-6), quantum_efficiency=0.5)
+profile = gaussian_transmission(centre_nm=1650, fwhm_nm=4, peak=0.9)
+objective = SpectralCurve(
+    np.array([1640, 1660], dtype=np.float64), np.array([0.8, 0.8], dtype=np.float64),
+)
+camera = GenericCamera(
+    EntranceOptics(focal_length_m=0.1, pupil_area_m2=1e-4, transmission=objective),
+    FixedFilterImager(OpticalFilter(profile), IdealPointImage()),
+    FocalPlaneArray.single(detector),
+)
+area = optical_response(
+    camera, epoch=datetime(2026, 1, 1, tzinfo=UTC),
+    directions_i=np.array([[0, 0, 1]], dtype=np.float64),
+    times_s=np.array([0], dtype=np.float64),
+    wavelength_nm=np.array([1648, 1650, 1652], dtype=np.float64),
+)
+print(area[0, 0, 0])  # [1.8e-05 3.6e-05 1.8e-05]
+```
 
-Each physical pixel is a `PixelAddress(detector_id, row, col)`. The FPA exposes immutable `placements`, each with its own detector layout. Use `fpa.pixel_at_xy((x_m, y_m))` to find an active pixel or obtain `None` in an interstice. There is no FPA-wide row/column shape. The slit and two-beam models currently require one detector because their calibrations specify positions and regions in one native grid.
+At the centre, the electron-weighted effective area is `1e-4 * 0.8 * 0.9 * 0.5 = 3.6e-5` m². A full width at half maximum of 4 nm places both outer samples at half that response. This calculation describes one direction at an instant. To predict electrons, integrate the scene radiance over directions, wavelengths and time.
+
+### Set the detector and optics
+
+Give `GenericCamera` the entrance optics, an optical instrument and the focal plane array (FPA). Specify the detector shape in `(rows, columns)` and `pitch_xy_m` in metres along increasing column and row. For a sensitive rectangle smaller than the pitch, supply `active_size_xy_m`. Use QE for photons incident on that rectangle to avoid counting the fill-factor loss twice.
+
+`FocalPlaneArray.single(detector)` centres the optical axis between the outer pixel centres. Override `optical_axis_rc` for an offset axis. For multiple detectors, give each `DetectorPlacement` a distinct detector ID and the focal-plane position of the centre of pixel `(0, 0)` in metres. Address pixels with `PixelAddress(detector_id, row, col)`.
+
+Use `IdealPointImage` or a pre-detector point spread function (PSF) such as `GaussianPSF`. A measured response that already includes pixel collection would count that effect twice. Light lost in gaps or omitted Gaussian tails is not redistributed.
 
 Import [`SpectralCurve`](../orsia-foundations/README.md#spectral-curves) from `orsia_foundations`. Supply absolute fractions without peak normalisation. The instrument components require scalar and tabulated transmission and QE values to be in `[0, 1]`. A scalar is an explicit constant approximation, including for QE. The application selects the applicable characterisation and checks its validity over the acquisition.
 
@@ -38,123 +105,19 @@ For all three filter imagers, `SlitSpectrometer` and `SpatialHeterodyneSpectrome
 
 Use the factor only for losses that the other optical calibrations do not already include. For a `TwoBeamInterferometer`, use the existing port-pair `transmission` for internal losses common to both ports. For a `PartiallySampledInterferometer`, set the transmission on each channel's optical model. The channel's `pupil_fraction` describes flux allocation.
 
-A `TransmissionLaw` accepts three keyword arguments: `pixel_rc` is the zero-based physical `(row, column)`, `focal_xy_m` is a read-only `(N, 2)` array of nominal image positions in focal-plane metres, and `wavelength_nm` is a read-only `(K,)` array of vacuum wavelengths in nm, in any order. The law returns absolute transmission in `[0, 1]` as a NumPy `np.float32` or `np.float64` scalar or array broadcastable to `(N, K)`. The model checks the fractions in their supplied precision before converting to `working_dtype`. For `optical_response`, the nominal image positions use the direction dtype, and the wavelengths retain their input dtype. During exposure integration, both arrays use `working_dtype`. Keep the filter characterisation fixed throughout an exposure. Transmission at the same pixel, image position and wavelength is independent of time and of sample ordering or grouping.
-
-For a uniform analytic passband, pass the result of `gaussian_transmission` or `lorentzian_transmission` as `OpticalFilter.transmission`. Import either factory from `orsia_instrument.filters` or `orsia_instrument`. Both take a positive, finite vacuum centre wavelength `centre_nm` and full width at half maximum `fwhm_nm`, in nm. The absolute `peak` fraction defaults to `1.0` and must be in `[0, 1]`. The laws return one float64 fraction per requested wavelength, independent of the pixel or focal-plane position. Neither profile truncates its tails. [Exposure integration](#exposure-integration) uses the centre and width of both profiles to place spectral breakpoints. For the Lorentzian, the distances of successive breakpoints from the centre double, starting at half the full width. This resolves the gradual decay of the profile on either side of the centre, even when the centre lies outside an integration band. A nonzero profile whose half-maximum wavelengths collapse in the working precision raises `ValueError` during spectral preparation.
-
-For `FixedFilterImager`, each pixel's spectral support is the intersection of the objective, internal transmission and selected filter curve domains and the `spectral_coverage` of an external `OpticalPSF`, as applicable. Both camera operators give zero outside that common support, including inside gaps. Neither operator evaluates curves or laws there. The zeros do not establish that the physical camera blocks those wavelengths. A user-supplied `TransmissionLaw` declares no spectral support or integration breakpoints. For each wavelength the model requests, the law supplies a calibrated value, or raises `ValueError` if it cannot evaluate that wavelength. Return zero where the law models the filter as opaque.
-
-Use `entrance.focal_xy(directions_i)` to sample a scene map defined in the ideal focal plane. Call the method on any `EntranceOptics` instance, including `camera.entrance`, with a float32 or float64 `(N, 3)` array of directions in the optical frame. The method uses the effective focal length and returns a boolean `(N,)` validity mask and a float64 `(N, 2)` array of `(x, y)` positions in metres, with the optical axis at `(0, 0)`. Directions at or behind the horizon, or with nonfinite inputs or projected positions, have NaN coordinates. The projection does not clip to the detector field: an image outside the detector can still illuminate an edge pixel through the optical PSF.
-
-## Geolocate detector coordinates
-
-Pass the `CentralDetectorProjection` returned by `detector_projection` as `detector` to `detector_to_ground` or `ground_to_detector` in [Orsia Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time). The projection maps continuous `(row, column)` coordinates to optical-frame directions and back. In the optical frame, +z points towards the scene. Geometry uses the supplied exposure times, pose and surface (WGS84 ellipsoid or elevation grid).
-
-For direct use, `pixels_to_directions` returns `OpticalDirections` with `directions_i` and `valid`. `directions_to_pixels` returns `DetectorCoordinates` with `pixels_rc` and `valid`. Both [result types](../orsia-foundations/README.md#detector-mapping-samples) preserve input order. The nominal projection fills invalid rows with `NaN`.
-
-For any filter imager, call `detector_projection(camera)` with no wavelength. For a multi-detector FPA, specify `detector_id` to select the local grid and its placement. The projection uses the focal length, detector layout and optical axis position. Optical +x follows increasing column and +y follows increasing row. The same projection rule applies to all mounted filters.
-
-For [`SlitSpectrometer`](#model-a-slit-spectrometer), call `detector_projection(camera, wavelength_nm=...)` with one finite positive vacuum wavelength in nm. Dispersion makes the nominal direction at a detector coordinate depend on the wavelength. The projection applies the signed magnifications and wavelength shift and requires the nominal ray to pass through the slit. Use a separate projection for each wavelength of interest. Geometry reports `out_of_field` for samples outside the nominal detector or slit.
-
-The nominal detector field includes gaps between active rectangles. The projection excludes optical blur, transmission and quantum efficiency. A nominal location describes a ray at one instant; an exposure footprint requires the angular response and the acquisition interval.
-
-If the instrument model has no built-in projection, `detector_projection` raises `TypeError`. In that case, pass an object that implements the `orsia_geometry.geolocation.detector.DetectorProjection` protocol directly to Geometry.
-
-## Model a filter mosaic
-
-Pass `FilterMosaic(filters_rc, pixels_per_block_rc=(block_rows, block_columns))` as the `filter` of a `FixedFilterImager`. Supply a nonempty rectangular grid of `OpticalFilter` objects in block row and column order. The mosaic copies the grid containers and retains the filter objects. All blocks have the same positive integer size in native pixel rows and columns. The grid starts at pixel `(0, 0)`. At camera assembly, `mosaic.detector_shape_rc` must match the local shape of each detector exactly or assembly raises `ValueError`. Use `OpticalFilter(0.0)` for an opaque block.
-
-For a zero-based native pixel `(row, column)`, `mosaic.filter_at((row, column))` returns the filter assigned to the block that contains that pixel. The imager uses that filter for both pointwise response and exposure integration. A callable filter law still receives the native pixel index. The imager applies the selected transmission to the retained optical PSF mass inside each receiving pixel’s active rectangle. A blurred ray can reach pixels in more than one block, where each block can have a different passband. Both operators preserve the native pixel grid. The model assumes transmission is uniform within an active pixel rectangle for a given ray and wavelength and excludes seams within pixels and additional lateral coupling.
-
-The [filter mosaic notebook](../../notebooks/filter_mosaic_response.ipynb) assembles a synthetic two-band camera and compares the spectral response of one pixel per block. Run the notebook with the workspace development kernel; it needs no external data.
-
-## Model a linear variable filter
-
-Mount a `LinearVariableFilter` in `LinearVariableFilterImager` for a static linear variable filter (LVF) registered to the detector plane. Supply `axis="x"` for increasing columns or `axis="y"` for increasing rows. `reference_position_m` is the coordinate on that axis where the reference profile is measured, in metres relative to the optical axis. It defaults to zero. `gradient_nm_per_m` is signed: with a positive gradient the passband moves to longer wavelengths as position increases. The profile translates without changing its local shape, peak or width. Mounting requires the shifted wavelength grids to remain positive and ordered across the active detector.
-
-For position `s` on the gradient axis, the local absolute transmission `T(s, λ)` is the reference curve `T_ref` evaluated at `λ - gradient_nm_per_m × (s - reference_position_m)`. Interpolation is linear inside the reference curve and transmission is zero outside its shifted domain. Those zeros describe the model; supply a reference profile that includes any out-of-band transmission you need to model.
-
-The optical photon fraction for one ray is `K_p = T_objective(λ) × T_internal(λ) × ∫_active T(s, λ) PSF(x, y) dx dy`. With `IdealPointImage`, the integral reduces to the transmission at the admitted image position. With `GaussianPSF`, the imager clips the spot to the active rectangle and the Gaussian's retained support. Along the gradient axis it splits this intersection wherever a translated wavelength knot passes the requested wavelength and integrates each affine transmission piece using the Gaussian mass and first moment. The other axis contributes its retained Gaussian mass. Neither gap losses nor omitted tails are renormalised. The spot position within the pixel can change both the centre and shape of the effective passband.
-
-A nonzero gradient requires `IdealPointImage` or `GaussianPSF`. An external `OpticalPSF` rectangle integral is not supported for this case. At zero gradient the imager follows the same calculation as `OpticalFilter(reference_transmission)`, including with an external `OpticalPSF`. The nonuniform LVF evaluates the translated profile and Gaussian integral in float64 from the supplied ray and wavelength coordinates, then rounds the coupled fraction to `working_dtype` before multiplying by the objective and internal transmissions. Use float64 when the working wavelength grid cannot resolve the shifted spectral features.
-
-## Model a Fabry-Perot etalon
-
-Mount a `FabryPerotFilter` in `FabryPerotImager`. Supply the physical `spacing_m` between the mirrors, the constant `refractive_index` (at least one, with vacuum outside the etalon), `reflectivity` (the intensity reflectivity of each mirror, in `[0, 1)`), and `order_sorting_transmission` (an absolute `SpectralCurve` in vacuum nm). The etalon has parallel lossless mirrors, with their normal along the optical axis. The nominal field angle is the external incidence angle of a collimated ray. Snell's law gives the internal angle `theta_int` from this external angle. With `q = 2 × refractive_index × spacing_m × 10⁹ × cos(theta_int) / wavelength_nm`, the Airy intensity fraction is `1 / (1 + 4 × reflectivity × sin²(πq) / (1 - reflectivity)²)` (the equal-mirror case of [Marques et al., Eq. 1](https://discovery.ucl.ac.uk/id/eprint/10131370/)). The objective, internal transmission, order sorter and Airy fractions multiply the PSF mass on the active pixel. The camera applies QE separately. At zero reflectivity the filter reduces to the order sorter. The internal transmission is a separate wavelength factor and does not model cavity losses that change the Airy law.
-
-The optical bands intersect the domains of the order sorter, objective, internal transmission and optical PSF. The model includes nonzero transmission between resonances and evaluates every order passed by the sorter. For each ray and time, the exposure integrator splits only the overlap of those bands with detector QE and incident radiance support. It places breaks at etalon peaks, minima and offsets around each peak. No overlap means no etalon partition. In `q`, the offsets start at the half-width at half maximum and double up to the nearest minimum; if the response remains above half maximum, only the peaks and minima provide breaks. Breaks from peaks outside a band can still resolve their wings within the band. The model evaluates the Airy law in float64 before casting the factor to `working_dtype`. Use float64 exposure coordinates for narrow resonances. The partition raises `ValueError` when the wavelength precision fails to resolve the resonance width or a band would require more than 100,000 candidate breaks.
-
-This local model does not include a converging beam at the etalon, spatial variation of the cavity, coating phase or dispersion, polarisation, coherent lateral coupling, or walk-off. It uses the same detector projection and PSF options as the uniform filter.
-
-## Model a two-beam interferometer
-
-Mount one `TwoBeamInterferometer` directly as `GenericCamera.instrument`. Supply at least one of `plus_port` and `minus_port` as an `InterferometerOutputPort`. For each port, supply half-open native `row_bounds` and `column_bounds`, and the continuous native `(row, column)` image of the optical axis as `optical_axis_rc`. The regions must fit on the same detector without overlapping. Set `magnification_xy` to signed dimensionless scales from the common ideal focal plane to detector metres along increasing column and row. The default is `(1, 1)`. A negative scale flips the corresponding axis. Each port has its own detector-plane `optical_psf`: `IdealPointImage` (default) or `GaussianPSF`.
-
-Set `opd_m` to a signed scalar in metres for uniform optical path difference (OPD). For a strip calibration, supply a `StripOPD` with an ordered tuple of contiguous `OPDStrip` records. Each strip binds one signed OPD in metres to its `x_bounds_m` in the common focal plane relative to the optical axis. Each strip includes its lower edge and excludes its upper edge. Rays outside the strips give zero. The strip OPD is constant in y and time. For a time-dependent, field-independent path, supply a `SteppedOPD` as described below. The model assumes zero residual phase and ideal imaging up to the modulation plane.
-
-At a vacuum wavelength `wavelength_nm`, the two port fractions are `transmission × (1 ± visibility × cos(2π × opd_m × 10⁹ / wavelength_nm)) / 2`, using the same ray's OPD for both ports. The constant `visibility` and absolute port-pair `transmission` both default to one and lie in `[0, 1]`. Transmission can also be a `SpectralCurve` in vacuum nm. The model projects and blurs the modulated light from each port onto its assigned pixels. A pixel can receive blurred light from more than one OPD strip. Light in gaps, outside the assigned region or in an uncollected output is lost without redistribution.
-
-The camera applies the detector's QE to both outputs. `optical_response` returns a single `(R, C, N, K)` response, and exposure integration returns one charge per requested read. Unassigned pixels give zero. Pointwise requests outside the optical tables give zero; a lit sample outside the QE table raises `ValueError`. The built-in `detector_projection` does not support this instrument: a ray can have two nominal image positions. Use a calibration that selects an output port for geolocation.
-
-During exposure integration, the model splits field windows at OPD strip edges and places wavelength breaks at quarter-cycle intervals of `abs(opd_m) × 10⁹ / wavelength_nm` within the overlap of optical, QE and source bands. Zero OPD or zero visibility needs no fringe breaks. The fringe calculation uses float64 before casting the fraction to `working_dtype`. The partition raises `ValueError` if the working precision cannot resolve a quarter cycle or the overlap would require more than 100,000 candidate breaks.
-
-## Model a partially sampled interferometer
-
-Mount `PartiallySampledInterferometer(channels=...)` as `GenericCamera.instrument`. Each `InterferometerChannel` combines a passive `OpticalInstrument`, half-open native `row_bounds` and `column_bounds`, and a constant `pupil_fraction` in `(0, 1]`. Use disjoint regions on one detector and allocate at most the full entrance flux across all channels. The branch instrument defines the modulation and optical support. An unassigned pixel receives no light. Light outside a channel's region and unallocated flux are lost. The native schedule selects which pixels to read and when.
-
-- **Time-stepped sampling:** Use a `TwoBeamInterferometer` as a channel instrument and set its `opd_m` to `SteppedOPD(validity=..., switch_times_s=..., paths_m=...)`. Set the channel region to contain the installed output ports. Both complementary ports, when installed, share that channel's allocated flux. The OPD changes with time while the image projection stays fixed. Successive reads of the same pixels can sample different paths.
-- **Simultaneous sampling:** Use a `FabryPerotImager` in each channel with its own etalon spacing. Set each channel's `optical_axis_rc` to register the common optical axis at the corresponding continuous native `(row, column)` position. This lets separate detector regions image the same field in one exposure. Each etalon applies its own angle-dependent Airy response. The channel axis overrides the detector placement for imagers that use it; models with their own port geometry keep that geometry.
-
-For `SteppedOPD`, specify signed paths in metres and strictly increasing switch times in elapsed SI seconds inside the closed validity interval at the acquisition UTC epoch. The first path applies from the start of validity. At each switch, the next path takes effect. The last path applies through the end of validity. An empty switch tuple holds one path for the full interval.
-
-When the signal depends on the stepped OPD, native exposure integration splits open intervals at the switch times and uses the path at each quadrature time. If a contributing interval extends outside OPD validity, the native prediction reports `MISSING_CHARACTERIZATION`. At zero visibility, each installed port receives half the transmitted light before pixel collection; an opaque branch delivers zero. Neither case requires OPD coverage. Use `opd_m.at(epoch, time_s)` to look up a signed path for metadata when a read has a defined nominal path. A single nominal value cannot represent the full response of a read that accumulates light at several paths.
-
-This realization assumes instantaneous switches. It has no model for the optical response while a mechanism moves between steps. For a transition with no usable optical characterization, close the shutter for its duration when constructing the read schedule.
-
-## Model a slit spectrometer
-
-Supply `slit_x_bounds_m` across the slit and `slit_y_bounds_m` along the slit. Both are increasing pairs in metres relative to the optical axis in the objective's ideal focal plane. The spectrometer admits only forward rays whose ideal point image lies inside these closed bounds. The model assumes no blur before the slit.
-
-Call the admitted slit-plane position `(x_s, y_s)`. Supply `reference_detector_rc` as the continuous `(row, column)` corresponding to `(x_s, y_s) = (0, 0)` at `reference_wavelength_nm`. Relative to that detector position, the nominal image `(x_d, y_d)` is in metres along increasing column and row. The signed parameters `(m_x, m_y)` are `magnification_xy`, and `D` is `dispersion_m_per_nm`. Wavelengths are in vacuum nm.
-
-```text
-x_d = m_x * x_s + D * (wavelength - reference_wavelength_nm)
-y_d = m_y * y_s
-```
-
-At fixed wavelength, a change in `x_s` moves the image across detector columns. At a fixed pixel, the same change shifts its accepted wavelength band by `-m_x * change_in_x_s / D`. `optical_support` clips the slit along `y_s` using the active detector row and the PSF reach. Across the slit, it subdivides the field where the optical band edges or in-band detector QE knots align with a pixel or PSF transition. These subdivisions help the exposure quadrature sample narrow QE features. For each ray, the model maps the active detector x interval, expanded by the PSF reach, back to a band of positive wavelengths. A Gaussian PSF adds spectral breakpoints where the retained spot crosses the detector pixel edges. The model intersects the geometric band with the domains of the objective and internal transmission tables, when supplied. Pointwise response is zero outside those same table domains.
-
-Use `IdealPointImage` or `GaussianPSF` for `optical_psf`. The ideal image uses lower-inclusive, upper-exclusive active detector bounds. The Gaussian integrates the retained mass on the active rectangle without renormalising lost tails or light that falls in a detector gap. The spectrometer multiplies that fraction by the objective transmission and by `internal_transmission` from the slit exit to the detector. `GenericCamera` applies the projected pupil area and detector QE separately. The geometry uses float64, while the optical factors use `working_dtype` before multiplication in float64.
-
-The model uses an affine slit-to-detector map. It does not model curvature of spectral lines, spatial distortion, or diffraction at the slit.
+Use `gaussian_transmission` or `lorentzian_transmission` for a uniform analytic filter. Both take `centre_nm`, `fwhm_nm` and an absolute `peak`. The profiles have unbounded tails. Define the wavelength range with the other optical and detector calibrations before integrating a scene. For tabulated filters, model zeros outside the tables do not establish physical rejection there.
 
 ## Follow the light to the detector
 
-The source supplies the illumination spectrum. The scene and propagation model uses it to determine the spectral radiance that arrives at the camera from each direction. The camera receives that **directional radiance** through `incident_radiance`, before the objective and filter. After optical transmission and redistribution by the PSF, it is the **spectral irradiance at the focal plane** that illuminates the detector's active area. The camera operators use the fraction of each direction's light captured by a pixel to calculate its signal without constructing an irradiance image.
+Supply spectral radiance at the entrance pupil, before the objective and filter. Use [Orsia Scene](../orsia-scene/README.md) for a spectrum that varies with direction and time. The instrument applies optical losses, the PSF and the fraction of light each active pixel collects.
 
 For a detector-only bench measurement, spectral irradiance measured at the sensor is already downstream of the optics. The corresponding calculation integrates irradiance over the active rectangle and exposure, and weights each wavelength by `QE(λ) × λ/(h c)`. The camera operators in this package start at the entrance pupil; supplying bench irradiance as incident radiance would use the wrong units and apply the optics again.
 
 ### Pointwise optical response
 
-**Objective:** compute each detector pixel's electron-weighted effective area at the requested directions, times and wavelengths. **Inputs:** call `optical_response(camera, epoch=..., directions_i=..., times_s=..., wavelength_nm=...)`. Use a UTC epoch and pair each unit ray with float64 elapsed SI seconds. The rays and the shared vacuum wavelengths `(K,)` each accept native float32 or float64. **Output:** a fresh float64 `(R, C, N, K)` array in native detector order, or `(N, K)` with `pixel=PixelAddress(detector_id, row, col)`. The units are m² with the electron-per-photon weighting included. **Processing:** the camera multiplies the projected area of the planar pupil, the absolute photon fraction `K_p` delivered to the active rectangle, and the addressed detector's QE. For unit rays `d`, the projected area is `pupil_area_m2 × max(0, d_z)`.
+`optical_response` returns electron-weighted effective area in m². It multiplies the pupil area projected along the ray by the fraction reaching the active rectangle and by the detector QE. Supply unit directions in the optical frame, one elapsed time in SI seconds per direction at a UTC epoch, and a shared vector of positive vacuum wavelengths in nm.
 
-```text
-A_p(d, t, λ) = A_proj(d) × K_p(d, t, λ) × QE(λ)
-```
-
-`OpticalInstrument.transmittance` receives the camera's `entrance`, a `DetectorPlacement` and the zero-based local `pixel_rc=(row, column)`. The method borrows read-only directions, paired times and wavelengths in their supplied dtypes. `working_dtype` selects the precision of the evaluated optical factors. The instrument forms their product in float64 and returns a fresh float64 `(N, K)` array of fractions in `[0, 1]`. The effective-area product also uses float64, so a product of small float32 factors can remain nonzero even when it is below the float32 range. The protocol requires neither image formation nor an inverse mapping. When coverage is missing for a potentially contributing sample, the instrument raises an error. The built-in instruments declare where their optical models give zero outside tabulated domains.
-
-Each filter imager calculates the nominal image position as `f × (d_x/d_z, d_y/d_z)`. `FixedFilterImager` multiplies the objective, internal transmission, filter and pixel collection fractions:
-
-```text
-K_p(d, t, λ) = T_objective(λ) × T_internal(λ) × T_filter(p, d, λ) × F_p(d, t, λ)
-```
-
-`F_p` is the retained optical PSF mass inside the active rectangle. With `GaussianPSF`, the kernel multiplies the two Gaussian interval probabilities after intersecting the rectangle with the retained support. Truncation omits tails without renormalisation. `OpticalPSF` instead takes a characterised rectangle integral and a conservative finite support bound, which can cover changes with field, time and wavelength. Supply an optical PSF before the detector. A measured effective PSF that already includes pixel collection cannot be used as an optical PSF. `IdealPointImage` gives unit mass inside the active rectangle. Along a fully filled axis, a shared boundary belongs to the pixel on the increasing-coordinate side (lower-inclusive, upper-exclusive). Along a gapped axis, active edges are closed, with a double-precision roundoff allowance bounded by the physical gap. The ray dtype does not enlarge the active rectangle. Horizon and rear directions give zero. A non-UTC epoch, nonfinite elapsed times or nonfinite or nonpositive wavelengths raise `ValueError` even for a dark ray. The result preserves the wavelength order, including zero columns outside the pixel’s common spectral support for a filter imager.
-
-An `OpticalPSF` rectangle integral uses the same return convention as a `TransmissionLaw`: return a NumPy float32 or float64 scalar or array broadcastable to `(N, K)` with values in `[0, 1]`. The model rounds the declared PSF coverage bounds to the wavelength dtype. Tabulated transmission and QE use the bounds of their stored grids.
-
-For `optical_response`, `(R, C)` is the selected detector’s local shape. For a matrix query on a multi-detector FPA, pass `detector_id`. Rays have shape `(N, 3)` when shared or `(R, C, N, 3)` when specified per pixel. Times have shape `(N,)` when shared or `(R, C, N)` when specified per pixel. Choose shared or per-pixel inputs independently for rays and times. Request one pixel with `pixel` to avoid allocating the full response. Temporary joint tables span one pixel at a time; the returned array covers the full detector.
+The `float64` result uses `(row, column, ray, wavelength)` order. For one pixel, pass `pixel=PixelAddress(...)` to obtain `(ray, wavelength)`. For a multi-detector FPA, use `detector_id` to choose a detector for a full matrix. Directions at or behind the horizon give zero.
 
 ### Plan an acquisition
 
@@ -172,17 +135,13 @@ Pass the schedule as `detector` and the UTC epoch as `epoch` to `AcquisitionPlan
 
 ### Exposure integration
 
-Use `camera.acquisition(timing, pose, optical_frame=frame, time_samples_per_exposure=n)` to configure a `ReadSchedule` and an ITRF pupil pose once. The pose must share the optical frame instance and the schedule's UTC epoch. Choose a positive integer `time_samples_per_exposure` for quadrature on each open segment after splitting at optical time knots and any declared scene breaks. Keep the optical configuration and pose fixed while using the acquisition.
+Use `camera.acquisition(timing, pose, optical_frame=frame, time_samples_per_exposure=n)` to configure a `ReadSchedule` and a pupil pose in the International Terrestrial Reference Frame (ITRF) once. The pose must share the optical frame instance and the schedule's UTC epoch. Choose a positive integer `time_samples_per_exposure` for quadrature on each open segment after splitting at optical time knots and any declared scene breaks. Keep the optical configuration and pose fixed while using the acquisition.
 
 `acquisition.charge(scene)` integrates each physical increment once and sums the increments within each reset cycle. Each increment accounts for the open windows and their transmission, camera response, detector quantum efficiency, solid angle and photon conversion at each wavelength. The result is `orsia_instrument.acquisition.ExpectedCharge`: float64 cumulative mean signal in electrons before dark charge and electronics, with validity and status in native read order. Non-valid reads contain NaN.
 
-The `PupilRadiance` scene receives a dated pupil ray. It supplies either pointwise radiance density per nm or a table with native spectral segments in nm or cm⁻¹. A tabulated field can report `"zero"` for a ray and time. When the optical and QE bands are established, this declaration or an all-zero table covering those bands gives zero contribution without evaluating ray-dependent spectral breakpoints. A table missing part of the required band makes the prediction unavailable. The integrator partitions the union of angular windows and the contributing spectral intervals without bridging gaps in the optical support. See [the SWIR notebook](../../notebooks/era5_hitran_instrument_responses.ipynb) for a complete use of the radiance and pose contracts.
+The `PupilRadiance` scene receives a dated pupil ray. It supplies either pointwise radiance density per nm or a table with native spectral segments in nm or cm⁻¹. A tabulated field can report `"zero"` for a ray and time. When the optical and QE bands are established, this declaration or an all-zero table covering those bands gives zero contribution without evaluating ray-dependent spectral breakpoints. A table missing part of the required band makes the prediction unavailable. The integrator partitions the union of angular windows and the contributing spectral intervals without bridging gaps in the optical support.
 
-When a field supplies both representations, integration uses the native table. For a sum that implements `orsia_foundations.radiometry.HasRadianceTerms`, the acquisition integrates each term on its own spectral support and adds the contributions. Every term must cover the required bands or establish zero. If any term requires integrated sampling, the whole sum uses that mode.
-
-A scene can declare fixed time breaks through `orsia_foundations.radiometry.HasPupilTimeBreaks`. The scene and schedule must share a UTC epoch. Only breaks strictly inside an open portion of a physical increment subdivide the time quadrature. A break during a shutter closure does not add a sample, but subsequent queries use the scene at their own times.
-
-For a discontinuous field such as a [native scene raster](../orsia-scene/README.md#native-raster-scenes), set `max_ray_slope_step` when configuring the acquisition. This finite positive dimensionless value caps the subdivision widths in the optical ray slopes `u = x/z` and `v = y/z`. The integrator evaluates the midpoint of each subdivision and weights it by its slope-coordinate area. It raises `ValueError` if the nodes cannot be resolved or if a field rectangle would require more than one million rays per time node. Refine both the slope step and time sampling to check the charge at the required accuracy. The slope step does not bound the integration error or guarantee detection of a feature smaller than the sampling scale. With `None`, the angular quadrature remains adaptive. Prepared uniform spectral responses always use adaptive angular quadrature.
+A field can declare fixed time breaks at the schedule epoch. For a discontinuous field such as a [scene raster](../orsia-scene/README.md#native-raster-scenes), set `max_ray_slope_step` to a positive dimensionless limit on sampling intervals in `x/z` and `y/z`. Refine this limit and the time sampling separately. A feature smaller than the sampling interval may go undetected.
 
 ### Sample the scene at mid-exposure
 
@@ -192,29 +151,162 @@ For each filter imager pixel, midpoint sampling requires one read in its reset c
 
 All other cycles use integrated sampling, including every read of a multi-read cycle. This preserves the charge already collected if the scene dims between reads. Pointwise spectra also use integrated sampling when the instrument declares ray-dependent bands or spectral knots. An unavailable midpoint spectrum gives a non-valid read. The pose must cover the entire opening in either mode.
 
-### Use a custom optical instrument
+## Simulate an L0 acquisition by read
 
-Implement `OpticalInstrument` and pass the model as `instrument` when constructing `GenericCamera`. The three methods are `validate_attachment`, `transmittance` and `optical_support`. All take `entrance`. `validate_attachment` receives the whole `fpa`; the two pixel queries receive `placement` and local `pixel_rc`. Use `placement.detector.detector_id` to identify the detector. When the integrator represents QE in `working_dtype`, it preserves the detector ID, grid and placement. The camera applies QE separately from the instrument model.
-
-A custom instrument can implement the protocol directly, with or without a detector projection. For example, for a pixel with a fixed slit and passband, return the slit window and the passband:
+**Example: compare a mean prediction with a noisy Level 0 (L0) read.** Continue with `camera` and `detector` from [the one-pixel camera example](#assemble-the-camera). The camera looks straight down from a fixed position above the equator. The scene has a constant radiance of 0.02 W m⁻² sr⁻¹ nm⁻¹ throughout a 10 ms exposure.
 
 ```python
-from orsia_instrument import FieldWindow, PixelOpticalSupport
+from orsia_foundations.pose import OpticalFrame
+from orsia_foundations.time import TimeInterval
+from orsia_instrument import AcquisitionPlan, regular_frames
+from orsia_instrument.readout import ReadoutLaw
+
+epoch = datetime(2026, 1, 1, tzinfo=UTC)
+frames = regular_frames(detector, start_s=0, stop_s=0.01, exposure_duration_s=0.01)
+timing = AcquisitionPlan(epoch=epoch, detector=frames).resolve()
 
 
-def optical_support(self, entrance, placement, pixel_rc, *, exposure, working_dtype):
-    # A 0.1 mm wide by 10 mm high slit, 100 mm from the pupil.
-    slit = FieldWindow((-0.00005, 0.00005), (-0.005, 0.005), distance_m=0.1)
-    return PixelOpticalSupport(field_windows=(slit,), spectral_bands_nm=((750.0, 770.0),))
+class FixedPose:
+    validity = TimeInterval(epoch, 0, 1)
+    earth_frame = "ITRF"
+    optical_frame = OpticalFrame(("east", "south", "down"))
+
+    def at(self, t_s):
+        origin = np.array([6878137, 0, 0], dtype=np.float64)
+        rotation = np.array([[0, 0, -1], [1, 0, 0], [0, -1, 0]], dtype=np.float64)
+        return origin, rotation
+
+
+class UniformScene:
+    def spectrum(self, ray, t_s, lambda_nm):
+        return np.full_like(lambda_nm, 0.02)
+
+
+pose = FixedPose()
+acquisition = camera.acquisition(
+    timing, pose, optical_frame=pose.optical_frame, time_samples_per_exposure=1,
+)
+scene = UniformScene()
+mean = acquisition.charge(scene)
+electronics = ReadoutLaw(
+    gain_e_per_dn=2, offset_dn=10, dark_rate_e_s=0, read_noise_e_rms=3,
+    full_well_e=20_000, adc_max_dn_override=16_383,
+)
+sample = acquisition.simulate_reads(scene, electronics, np.random.default_rng(42))
+print(mean.electrons, sample.dn)
 ```
 
-The plane is perpendicular to instrument +z. The rectangle corners define rays through that plane, not positions on the FPA. For each pixel, the windows must include every contributing forward direction over the full shutter and modelled bands. Declare distinct narrow windows separately. Use `field_windows=()` only if no direction can contribute. If calibration cannot establish the windows, raise `ValueError`. The current geometry uses axis-aligned rectangles with optional optical spread. For slanted or curved boundaries, use enclosing rectangles. For a dispersive slit, a callable can describe how the same pixel's passband shifts with the ray. `transmittance` evaluates the response at each supplied sample. Orsia chooses all subdivisions, nodes, weights and refinement.
+The expected signal is about 2546 electrons. With a gain of 2 electrons per DN and an offset of 10 DN, the nominal reading is about 1283 DN. The simulated sample includes photon and read noise. Use `mean.electrons` to compare designs without random scatter. Vary the random draws to study the spread of measured counts.
 
-If your instrument uses tabulated factors, it can also implement `SpectralCalibration.spectral_calibration` to expose their vacuum wavelength knots and, when needed, supply a copy of the optical model in `working_dtype`. Keep the model's tabulated bands and the knots it reports consistent at that precision. This extension is not needed for a continuous response already resolved inside its declared bands.
+`orsia_instrument.readout.simulate_reads` draws one Poisson count per physical increment with your random generator. The mean is the sum of scene, optical background and dark charge in electrons. Both simulation entry points accept `thermal_model` and `temperatures` as keywords. An `ImagerThermalModel` must use the same camera instance as the simulation. The result uses the same `DetectorReads` as a decoder. Gain, offset, dark current, read noise and full-well capacity come from `ReadoutLaw`. The analogue-to-digital converter (ADC) limit comes from the `DetectorPlacement` of each scheduled detector. A missing installed limit raises `ValueError` unless `ReadoutLaw(adc_max_dn_override=..., ...)` supplies an explicit common limit for a simulated variant. Dark charge uses the full time since reset, independently of optical openings. Full-well saturation and ADC clipping use separate flags.
 
-## Native read axis
+Use `acquisition.simulate_reads(scene, electronics, rng)` to reuse the acquisition settings. Pass `sampling="midpoint"` to apply the [same scene sampling rules as for charge](#sample-the-scene-at-mid-exposure) before drawing the counts.
 
-`orsia_instrument.scheduling.ReadSchedule` describes every expected read in input order. Each read retains its physical pixel address, optional optical port label, accumulation bounds, collection stop and shutter windows. `collection_stop_s` repeats the end of optical collection for each read of a cycle in elapsed SI seconds. For a manually constructed schedule, omission means that collection continues through the last read in each cycle. The detector ID and local row and column identify the charge accumulator. Reads of the same pixel and reset share their optical history regardless of the presence of a port label. `DetectorReads` keeps missing samples on that axis, distinct from received zero counts. `CalibratedReads` keeps radiometric admission separate from support status and optional response or errors.
+### Reuse a spectral response for repeated predictions
+
+`acquisition.prepare_spectral_response(grid)` returns an `orsia_instrument.acquisition.SpectralReadResponse` for repeated predictions on a `SpectralGrid`. Use it when one tabulated spectrum represents the scene over the complete angular and temporal support of each read, including its preceding increments since reset. Spectra can differ between reads. The camera response can still depend on direction and time.
+
+Supply `float32` or `float64` spectral densities in W m⁻² sr⁻¹ per nm or per cm⁻¹, as declared by the grid. Use `(spectral_point,)` for a common spectrum or `(read, spectral_point)` for one spectrum per read in schedule order. `response.charge(density)` returns the same `ExpectedCharge` type as `acquisition.charge(scene)`. A spectral gap in a contributing band gives `OUTSIDE_MODEL` and `NaN`. A shutter-closed read with no prior signal can have valid zero charge.
+
+Use the same `ReadSensitivity` as for DN calibration when calling `radiance`. For a simulated calibration, apply `charge` to a declared reference spectrum with unit amplitude and use the resulting electrons per unit to construct the sensitivity. `charge_jacobian` and `radiance_jacobian` accept signed density derivatives with shape `(read, spectral_point, parameter)`; the latter holds the sensitivity fixed. When testing changes to filter centre or width, prepare a response for each optical variant on the same grid. Declare whether the perturbation holds filter peak or area fixed and whether it uses independent sensitivities or recalculates the reference for each variant.
+
+For spectra that vary in time but remain uniform across rays, pass a `SpectralTimeline` from `orsia_instrument.acquisition` to `acquisition.prepare_spectral_response(grid, scene=timeline)`. Supply the UTC epoch, an `initial` spectrum and ordered `(time_s, spectrum)` changes. Each spectrum uses the prepared grid. Mark discontinuities explicitly. You can substitute new spectra for `response.charge(timeline)` if the epoch and change times stay fixed. Prepare again if the times change. This mode predicts charge only.
+
+## Geolocate detector coordinates
+
+Pass the `CentralDetectorProjection` returned by `detector_projection` as `detector` to `detector_to_ground` or `ground_to_detector` in [Orsia Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time). The projection maps continuous `(row, column)` coordinates to optical-frame directions and back. In the optical frame, +z points towards the scene. Geometry uses the supplied exposure times, pose and surface (WGS84 ellipsoid or elevation grid).
+
+For direct use, `pixels_to_directions` returns `OpticalDirections` with `directions_i` and `valid`. `directions_to_pixels` returns `DetectorCoordinates` with `pixels_rc` and `valid`. Both [result types](../orsia-foundations/README.md#detector-mapping-samples) preserve input order. The nominal projection fills invalid rows with `NaN`.
+
+For any filter imager, call `detector_projection(camera)` with no wavelength. For a multi-detector FPA, specify `detector_id` to select the local grid and its placement. The projection uses the focal length, detector layout and optical axis position. Optical +x follows increasing column and +y follows increasing row. The same projection rule applies to all mounted filters.
+
+For [`SlitSpectrometer`](#model-a-slit-spectrometer), call `detector_projection(camera, wavelength_nm=...)` with one finite positive vacuum wavelength in nm. Dispersion makes the nominal direction at a detector coordinate depend on the wavelength. The projection applies the signed magnifications and wavelength shift and requires the nominal ray to pass through the slit. Use a separate projection for each wavelength of interest. Geometry reports `out_of_field` for samples outside the nominal detector or slit.
+
+The nominal detector field includes gaps between active rectangles. The projection excludes optical blur, transmission and quantum efficiency. A nominal location describes a ray at one instant; an exposure footprint requires the angular response and the acquisition interval.
+
+If the instrument model has no built-in projection, `detector_projection` raises `TypeError`. In that case, pass an object that implements the `orsia_geometry.geolocation.detector.DetectorProjection` protocol directly to Geometry.
+
+## Choose a spectral model
+
+| How the instrument samples the spectrum | Model |
+| --- | --- |
+| One filter per pixel block | [Filter mosaic](#model-a-filter-mosaic) |
+| Passband shifts continuously across the detector | [Linear variable filter](#model-a-linear-variable-filter) |
+| Resonances vary with incidence angle | [Fabry-Perot etalon](#model-a-fabry-perot-etalon) |
+| A slit image disperses across columns | [Slit spectrometer](#model-a-slit-spectrometer) |
+| Columns sample a fringe | [Spatial heterodyne spectrometer](#spatial-heterodyne-spectrometry) |
+| One or two outputs sample an optical path difference | [Two-beam interferometer](#model-a-two-beam-interferometer) |
+| Multiple channels or time steps sample different paths | [Partially sampled interferometer](#model-a-partially-sampled-interferometer) |
+
+Import the models from `orsia_instrument` unless a section specifies a different module.
+
+## Model a filter mosaic
+
+Pass `FilterMosaic(filters_rc, pixels_per_block_rc=(block_rows, block_columns))` as the `filter` of a `FixedFilterImager`. Supply a nonempty rectangular grid of `OpticalFilter` objects in block row and column order. The mosaic copies the grid containers and retains the filter objects. All blocks have the same positive integer size in native pixel rows and columns. The grid starts at pixel `(0, 0)`. At camera assembly, `mosaic.detector_shape_rc` must match the local shape of each detector exactly or assembly raises `ValueError`. Use `OpticalFilter(0.0)` for an opaque block.
+
+For a zero-based native pixel `(row, column)`, `mosaic.filter_at((row, column))` returns the filter assigned to the block that contains that pixel. The imager uses that filter for both pointwise response and exposure integration. A callable filter law still receives the native pixel index. The imager applies the selected transmission to the retained optical PSF mass inside each receiving pixel’s active rectangle. A blurred ray can reach pixels in more than one block, where each block can have a different passband. Both operators preserve the native pixel grid. The model assumes transmission is uniform within an active pixel rectangle for a given ray and wavelength and excludes seams within pixels and additional lateral coupling.
+
+## Model a linear variable filter
+
+Mount a `LinearVariableFilter` in `LinearVariableFilterImager` for a static linear variable filter (LVF) registered to the detector plane. Supply `axis="x"` for increasing columns or `axis="y"` for increasing rows. `reference_position_m` is the coordinate on that axis where the reference profile is measured, in metres relative to the optical axis. It defaults to zero. `gradient_nm_per_m` is signed: with a positive gradient the passband moves to longer wavelengths as position increases. The profile translates without changing its local shape, peak or width. Mounting requires the shifted wavelength grids to remain positive and ordered across the active detector.
+
+For position `s` on the gradient axis, the local absolute transmission `T(s, λ)` is the reference curve `T_ref` evaluated at `λ - gradient_nm_per_m × (s - reference_position_m)`. Interpolation is linear inside the reference curve and transmission is zero outside its shifted domain. Those zeros describe the model; supply a reference profile that includes any out-of-band transmission you need to model.
+
+For a nonzero gradient use `IdealPointImage` or `GaussianPSF`. The position of the spot within the pixel affects the effective passband. Use `float64` when the shifted features are too close to resolve at lower precision.
+
+## Model a Fabry-Perot etalon
+
+Mount a `FabryPerotFilter` in `FabryPerotImager`. Supply the physical `spacing_m` between the mirrors, the constant `refractive_index` (at least one, with vacuum outside the etalon), `reflectivity` (the intensity reflectivity of each mirror, in `[0, 1)`), and `order_sorting_transmission` (an absolute `SpectralCurve` in vacuum nm). The etalon has parallel lossless mirrors, with their normal along the optical axis. The nominal field angle is the external incidence angle of a collimated ray. Snell's law gives the internal angle `theta_int` from this external angle. With `q = 2 × refractive_index × spacing_m × 10⁹ × cos(theta_int) / wavelength_nm`, the Airy intensity fraction is `1 / (1 + 4 × reflectivity × sin²(πq) / (1 - reflectivity)²)` (the equal-mirror case of [Marques et al., Eq. 1](https://discovery.ucl.ac.uk/id/eprint/10131370/)). The objective, internal transmission, order sorter and Airy fractions multiply the PSF mass on the active pixel. The camera applies QE separately. At zero reflectivity the filter reduces to the order sorter. The internal transmission is a separate wavelength factor and does not model cavity losses that change the Airy law.
+
+Use a spectral grid that resolves all orders passed by the order sorter, including transmission between resonances. Choose `float64` for narrow features. The exposure calculation can raise `ValueError` if the precision or number of resonances prevents spectral sampling.
+
+This local model does not include a converging beam at the etalon, spatial variation of the cavity, coating phase or dispersion, polarisation, coherent lateral coupling, or walk-off. It uses the same detector projection and PSF options as the uniform filter.
+
+## Model a slit spectrometer
+
+Supply `slit_x_bounds_m` across the slit and `slit_y_bounds_m` along the slit. Both are increasing pairs in metres relative to the optical axis in the objective's ideal focal plane. The spectrometer admits only forward rays whose ideal point image lies inside these closed bounds. The model assumes no blur before the slit.
+
+Call the admitted slit-plane position `(x_s, y_s)`. Supply `reference_detector_rc` as the continuous `(row, column)` corresponding to `(x_s, y_s) = (0, 0)` at `reference_wavelength_nm`. Relative to that detector position, the nominal image `(x_d, y_d)` is in metres along increasing column and row. The signed parameters `(m_x, m_y)` are `magnification_xy`, and `D` is `dispersion_m_per_nm`. Wavelengths are in vacuum nm.
+
+```text
+x_d = m_x * x_s + D * (wavelength - reference_wavelength_nm)
+y_d = m_y * y_s
+```
+
+At fixed wavelength, a change in `x_s` moves the image across detector columns. At a fixed pixel, the same change shifts its accepted wavelength band by `-m_x * change_in_x_s / D`.
+
+Use `IdealPointImage` or `GaussianPSF` for `optical_psf`. The model excludes spectral line curvature, spatial distortion and diffraction at the slit.
+
+## Spatial heterodyne spectrometry
+
+Import `SpatialHeterodyneSpectrometer` and `SHSPortRegion` from `orsia_instrument.instruments.spatial_heterodyne_spectrometer`. Mount the instrument on a focal plane with one detector and supply a characterised filter with finite spectral support. Set `plus_region` and, for the complementary port, `minus_region` using zero-based, half-open `row_bounds` and `column_bounds`. Both regions must fit on the detector, have the same shape when both are supplied, and not overlap. Pixels outside the regions receive no optical signal. Omitting the minus region loses that port's light without redistributing it.
+
+Each region has one native row per entry in `row_fields`, in increasing native row order. All columns in that row see the same angular field and sample different points of the fringe. The finite active pixel width averages the modulation; centre pitch sets the sampling limit. `port_at(pixel_rc)` gives the sign for a physical `(row, column)` address, or `None` outside the configured regions. A port label supplied in a read schedule must match that sign. Each repeated read can supply or omit the label without changing the charge history. `fringe_pixel(placement, pixel_rc)` returns the signed fringe position relative to the centre of its own region and the positive active width, both in grating-plane metres.
+
+The model uses balanced paraxial optics. The input filter and `internal_transmission` both multiply the photon fraction in each port. Use `internal_transmission` for common losses such as grating efficiency, separate from the input filter. Any characterised opposite-side leakage contributes to charge and noise.
+
+## Model a two-beam interferometer
+
+Mount one `TwoBeamInterferometer` directly as `GenericCamera.instrument`. Supply at least one of `plus_port` and `minus_port` as an `InterferometerOutputPort`. For each port, supply half-open native `row_bounds` and `column_bounds`, and the continuous native `(row, column)` image of the optical axis as `optical_axis_rc`. The regions must fit on the same detector without overlapping. Set `magnification_xy` to signed dimensionless scales from the common ideal focal plane to detector metres along increasing column and row. The default is `(1, 1)`. A negative scale flips the corresponding axis. Each port has its own detector-plane `optical_psf`: `IdealPointImage` (default) or `GaussianPSF`.
+
+Set `opd_m` to a signed scalar in metres for uniform optical path difference (OPD). For a strip calibration, supply a `StripOPD` with an ordered tuple of contiguous `OPDStrip` records. Each strip binds one signed OPD in metres to its `x_bounds_m` in the common focal plane relative to the optical axis. Each strip includes its lower edge and excludes its upper edge. Rays outside the strips give zero. The strip OPD is constant in y and time. For a time-dependent, field-independent path, supply a `SteppedOPD` as described below. The model assumes zero residual phase and ideal imaging up to the modulation plane.
+
+At a vacuum wavelength `wavelength_nm`, the two port fractions are `transmission × (1 ± visibility × cos(2π × opd_m × 10⁹ / wavelength_nm)) / 2`, using the same ray's OPD for both ports. The constant `visibility` and absolute port-pair `transmission` both default to one and lie in `[0, 1]`. Transmission can also be a `SpectralCurve` in vacuum nm. The model projects and blurs the modulated light from each port onto its assigned pixels. A pixel can receive blurred light from more than one OPD strip. Light in gaps, outside the assigned region or in an uncollected output is lost without redistribution.
+
+The camera applies the detector's QE to both outputs. `optical_response` returns a single `(R, C, N, K)` response, and exposure integration returns one charge per requested read. Unassigned pixels give zero. Pointwise requests outside the optical tables give zero; a lit sample outside the QE table raises `ValueError`. The built-in `detector_projection` does not support this instrument: a ray can have two nominal image positions. Use a calibration that selects an output port for geolocation.
+
+## Model a partially sampled interferometer
+
+Mount `PartiallySampledInterferometer(channels=...)` as `GenericCamera.instrument`. Each `InterferometerChannel` combines a passive `OpticalInstrument`, half-open native `row_bounds` and `column_bounds`, and a constant `pupil_fraction` in `(0, 1]`. Use disjoint regions on one detector and allocate at most the full entrance flux across all channels. The branch instrument defines the modulation and optical support. An unassigned pixel receives no light. Light outside a channel's region and unallocated flux are lost. The native schedule selects which pixels to read and when.
+
+- **Time-stepped sampling:** Use a `TwoBeamInterferometer` as a channel instrument and set its `opd_m` to `SteppedOPD(validity=..., switch_times_s=..., paths_m=...)`. Set the channel region to contain the installed output ports. Both complementary ports, when installed, share that channel's allocated flux. The OPD changes with time while the image projection stays fixed. Successive reads of the same pixels can sample different paths.
+- **Simultaneous sampling:** Use a `FabryPerotImager` in each channel with its own etalon spacing. Set each channel's `optical_axis_rc` to register the common optical axis at the corresponding continuous native `(row, column)` position. This lets separate detector regions image the same field in one exposure. Each etalon applies its own angle-dependent Airy response. The channel axis overrides the detector placement for imagers that use it; models with their own port geometry keep that geometry.
+
+For `SteppedOPD`, specify signed paths in metres and strictly increasing switch times in elapsed SI seconds inside the closed validity interval at the acquisition UTC epoch. The first path applies from the start of validity. At each switch, the next path takes effect. The last path applies through the end of validity. An empty switch tuple holds one path for the full interval.
+
+When the signal depends on the stepped OPD, native exposure integration splits open intervals at the switch times and uses the path at each quadrature time. If a contributing interval extends outside OPD validity, the native prediction reports `MISSING_CHARACTERIZATION`. At zero visibility, each installed port receives half the transmitted light before pixel collection; an opaque branch delivers zero. Neither case requires OPD coverage. Use `opd_m.at(epoch, time_s)` to look up a signed path for metadata when a read has a defined nominal path. A single nominal value cannot represent the full response of a read that accumulates light at several paths.
+
+This realization assumes instantaneous switches. It has no model for the optical response while a mechanism moves between steps. For a transition with no usable optical characterization, close the shutter for its duration when constructing the read schedule.
 
 ## Optical background
 
@@ -228,7 +320,7 @@ For each acquisition, pass `ImagerTemperatures(objective_K, shutter_K, filter_K)
 
 For each visible component, the detected rate is `G × ∫ ε Bλ(T) τ_downstream × QE × λ/(hc) dλ`. Here `G` is the active pixel area times the projected solid angle, `ε` is the component emissivity, `Bλ` is Planck radiance per metre and `τ_downstream` is the product of the transmissions after emission. The photon conversion uses wavelength in metres. A fixed filter law must represent the pixel at its centre. The linear variable filter uses its mean transmission over the active rectangle.
 
-The full QE curve defines the detector band. With constant QE, supply `detector_band_nm`. The calculation requires spectral coverage throughout this band, including where the filter blocks the scene. Missing coverage raises `ValueError`. The float64 integral splits at spectral knots and active-edge filter knots, subdivides the band geometrically at wavelength ratios of at most 1.05 and uses 12-point Gauss-Legendre quadrature on each interval. For a custom transmission law, check that this rule resolves its spectral structure.
+The full QE curve defines the detector band. With constant QE, supply `detector_band_nm`. The calculation requires spectral coverage throughout this band, including where the filter blocks the scene. Missing coverage raises `ValueError`.
 
 ### Interpolate measured or computed rates
 
@@ -240,40 +332,10 @@ The table selects nodes for the requested pixel and shutter state only. It retur
 
 `OpticalBackground.increment_e` and `cumulative_e` are read-only float64 vectors in native read order. The increment starts at reset end or the previous read of the same pixel in the cycle. It stops at the earlier of the current read and `collection_stop_s`. When collection has already stopped, the increment is zero. Otherwise the increment in electrons is `open_rate × open_seconds + closed_rate × closed_seconds`. A thermal model requires binary shutter windows. Partial transmission raises `ValueError`. The cumulative charge sums the increments since reset.
 
-## Simulate an L0 acquisition by read
+## Use a custom optical instrument
 
-`orsia_instrument.readout.simulate_reads` draws one Poisson count per physical increment with the caller's generator. The mean is the sum of scene, optical background and dark charge in electrons. Both simulation entry points accept `thermal_model` and `temperatures` as keywords. An `ImagerThermalModel` must use the same camera instance as the simulation. The result uses the same `DetectorReads` as a decoder. Gain, offset, dark current, read noise and full-well capacity come from `ReadoutLaw`. The ADC limit comes from the `DetectorPlacement` of each scheduled detector. A missing installed limit raises `ValueError` unless `ReadoutLaw(adc_max_dn_override=..., ...)` supplies an explicit common limit for a simulated variant. Dark charge uses the full time since reset, independently of optical openings. Full-well saturation and ADC clipping use separate flags.
+Supply your own `OpticalInstrument` to `GenericCamera` when the built-in models do not describe the optics. Use `validate_attachment` to check the optics and focal plane, `optical_support` to specify which directions and wavelengths can contribute to a pixel and `transmittance` to give the fraction reaching its active area. The camera applies QE separately. Include all contributing directions and wavelengths in the support, even when the passband varies with direction.
 
-Use `acquisition.simulate_reads(scene, electronics, rng)` to reuse the quadrature settings of a configured acquisition, including `max_ray_slope_step` when supplied. Pass `sampling="midpoint"` to apply the [same scene sampling rules as for charge](#sample-the-scene-at-mid-exposure) before drawing the counts.
+A custom model can raise `orsia_instrument.instruments.optical_instrument.OpticalCoverageError` if an otherwise contributing sample lacks dated characterization. The native charge, simulator and response then mark dependent reads unavailable. Return zero only for established zero transmission; a malformed response remains an error.
 
-## Compute radiance by read
-
-Supply a `ReadSensitivity` from `orsia_instrument.reads` with the exact `ReadSchedule`, validity interval, reference convention and float64 coefficients in electrons per output unit. `ReadSensitivity.resolve` can evaluate a constant or per-read law once for the open reads within its validity interval. `orsia_instrument.calibration.calibrate` converts the DN with the gain and offset, subtracts cumulative mean dark and optical background charges and divides by these coefficients. It requires the complete accumulation interval to lie within calibration validity.
-
-Set `RadiometricCalibration.thermal_model` and pass the estimated `temperatures` to `calibrate` for optical background correction. The calibration model and temperature type can differ from those used for simulation. Correction removes the estimated mean. It leaves shot noise in the measurement and preserves saturation flags.
-
-The optional `error_model(raw, values, valid, background)` now receives the same `OpticalBackground` used for correction as its fourth argument. To include its shot noise, add `background.radiance_covariance(sensitivity, positions)` to the other covariance contributions for admitted reads. This fresh float64 matrix follows the requested position order. Two reads of the same pixel and reset share the charge variance accumulated through the earlier read. Divide this shared mean charge by the product of the two sensitivities to obtain the covariance in squared output units. Different pixels or resets contribute zero cross-covariance.
-
-`acquisition.read_response(sensitivity).predict(scene)` uses the same optical integrator as `acquisition.charge(scene)`. The sensitivity must refer to the exact schedule instance used to configure the acquisition. Prediction uses the sensitivity at read time and can run before DN are available. An optional response attached to `CalibratedReads` must share the exact sensitivity record with calibration. Selecting response outputs preserves all preceding increments in the schedule. An unknown input remains unavailable. A shutter-closed read with a known prefix can have zero signal charge without representing scene radiance.
-
-### Reuse a spectral response for repeated predictions
-
-`acquisition.prepare_spectral_response(grid)` returns an `orsia_instrument.acquisition.SpectralReadResponse` for repeated predictions on a `SpectralGrid`. Use it when one tabulated spectrum represents the scene over the complete angular and temporal support of each read, including its preceding increments since reset. Spectra can differ between reads. The camera response can still depend on direction and time.
-
-The operator integrates each linear basis function on the native spectral grid against the camera response without resampling the incident spectrum or using the grid's trapezoidal weights. Supply float32 or float64 spectral densities in W m⁻² sr⁻¹ per nm or per cm⁻¹, as declared by the grid. Use `(spectral_point,)` for a common spectrum or `(read, spectral_point)` for one spectrum per read in schedule order. `response.charge(density)` returns the same `ExpectedCharge` type as `acquisition.charge(scene)`. A sampled gap within contributing support gives `OUTSIDE_MODEL` and NaN. A shutter-closed read with no prior signal can have valid zero charge. The stored float64 coefficient table takes eight bytes per read and grid point, in addition to the grid, status and temporary arrays used in preparation.
-
-Use the same `ReadSensitivity` as for DN calibration when calling `radiance`. For a simulated calibration, apply `charge` to a declared reference spectrum with unit amplitude and use the resulting electrons per unit to construct the sensitivity. `charge_jacobian` and `radiance_jacobian` accept signed density derivatives with shape `(read, spectral_point, parameter)`; the latter holds the sensitivity fixed. When testing changes to filter centre or width, prepare a response for each optical variant on the same grid. Declare whether the perturbation holds filter peak or area fixed and whether it uses independent sensitivities or recalculates the reference for each variant.
-
-For a spectrum that varies within a read and is uniform across pupil rays at each instant, build a `SpectralTimeline` from `orsia_instrument.acquisition`. Supply its UTC `epoch`, an `initial` spectrum, and `changes` as ordered `(time_s, spectrum)` pairs. Each time is a finite elapsed SI second offset from the timeline epoch. Each pair selects the spectrum from its change time until the next change. A spectrum can be a `TabulatedRadianceSpectrum` with the exact prepared coordinate, spectral points and segment breaks, or a float32 or float64 vector in prepared grid point order. Densities have the same units as in the default mode. For smooth time variation, a pair or `initial` can instead supply a function that returns such a spectrum from elapsed SI seconds at the same epoch. Put each discontinuity at a change time.
-
-Use `acquisition.prepare_spectral_response(grid, scene=scene)` to build a `TimeResolvedSpectralReadResponse`. Preparation checks the timeline epoch against `acquisition.timing.epoch` and uses the change times without evaluating the spectra. Change times strictly inside open parts of physical increments split the quadrature intervals alongside optical time knots. Changes during shutter closure and changes on interval boundaries add no split. The operator stores one float64 weight per contributing increment, time node and spectral point, so it can use more memory than the default response.
-
-Call `response.charge(scene)` with a timeline that has the same UTC epoch and the same change times. You can substitute spectra or spectral functions between predictions. Prepare again if any change time moves, is added or is removed. Prediction evaluates the timeline once per distinct contributing quadrature time, in increasing time order, applies the weights and sums the increments since reset. Both calls reject a different declared epoch with `ValueError`. For measured data, synchronize the source clock and camera clock before constructing the timeline. This check compares declared origins and cannot verify physical synchronization. The time-resolved response provides charge only. The separate `PupilRadiance` paths `acquisition.charge` and `acquisition.read_response(...).predict` support spectra that vary across rays or report unavailable spectra.
-
-### Spatial heterodyne spectrometry
-
-Import `SpatialHeterodyneSpectrometer` and `SHSPortRegion` from `orsia_instrument.instruments.spatial_heterodyne_spectrometer`. Mount the instrument on a focal plane with one detector and supply a characterised filter with finite spectral support. Set `plus_region` and, for the complementary port, `minus_region` using zero-based, half-open `row_bounds` and `column_bounds`. Both regions must fit on the detector, have the same shape when both are supplied, and not overlap. Pixels outside the regions receive no optical signal. Omitting the minus region loses that port's light without redistributing it.
-
-Each region has one native row per entry in `row_fields`, in increasing native row order. All columns in that row see the same angular field and sample different points of the fringe. The finite active pixel width averages the modulation; centre pitch sets the sampling limit. `port_at(pixel_rc)` gives the sign for a physical `(row, column)` address, or `None` outside the configured regions. A port label supplied in a read schedule must match that sign. Each repeated read can supply or omit the label without changing the charge history. `fringe_pixel(placement, pixel_rc)` returns the signed fringe position relative to the centre of its own region and the positive active width, both in grating-plane metres.
-
-The model uses balanced paraxial optics. The input filter and `internal_transmission` both multiply the photon fraction in each port. Use `internal_transmission` for common losses such as grating efficiency, separate from the input filter. Any characterised opposite-side leakage contributes to charge and noise. The synthetic tests exercise sampling and the native response; a real instrument still requires optical characterisation.
+[Run the examples from source](../../DEVELOPMENT.md#environment) · [Orsia libraries](../../README.md#libraries)

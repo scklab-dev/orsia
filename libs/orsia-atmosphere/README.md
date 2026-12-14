@@ -1,8 +1,18 @@
 # Orsia Atmosphere
 
-Orsia Atmosphere calculates how much dry air and how much of each specified gas a vertical column contains. A **level** marks a position in the vertical profile. A **layer** is the interval between two adjacent levels. A `LayerAtmosphere` stores representative pressure and temperature for each layer, along with the dry-air and gas amounts in molecules per square metre of horizontal area.
+Calculate how many molecules of each gas lie above a square metre of ground. Use the amounts in individual layers to [compute optical depths](../orsia-radiative/README.md#direct-solar-reflection), or sum the layers to [estimate a column mole fraction](#use-the-layer-column).
 
-To work with a local file, start with [Build a column from ERA5](#build-a-column-from-era5) or see the [local readers in Orsia Data](../orsia-data/README.md#atmospheric-profiles) for other products. The numerical API takes pressure or altitude samples and requires no file decoder. Use one native NumPy `float32` or `float64` dtype for all arrays within a profile, column or calculation. The dtype of the input arrays sets the dtype of new arrays and of scalar column totals and mole fractions. Convert explicitly between calculations when you change precision. The other examples use synthetic profiles.
+A **level** is a point in a vertical profile. A **layer** spans two successive levels. `LayerAtmosphere` gives a representative pressure and temperature for each layer, plus dry-air and gas amounts in molecules/m². Rows start at the bottom.
+
+![Three levels at 0, 1000 and 2000 m define two layers. Adding the two layer amounts gives the CO₂ column over the sampled height range.](column.svg)
+
+| If you have | Start with |
+| --- | --- |
+| Altitude, pressure, temperature and gas abundances at the same levels | [Integrate a profile](#when-you-know-the-boundary-altitudes) |
+| Pressure, temperature and specific humidity | [Estimate heights and amounts from pressure](#when-you-start-with-pressure-samples) |
+| An ERA5 pressure-level file and surface measurements | [Build a column from ERA5](#build-a-column-from-era5) |
+
+Use the same native NumPy `float32` or `float64` dtype throughout a calculation. The results retain that precision. The altitude and pressure examples use synthetic profiles and run independently. The remapping example continues the altitude calculation.
 
 ## When you know the boundary altitudes
 
@@ -16,7 +26,7 @@ Use `LevelAtmosphere` and `integrate_profile` when your pressure, temperature, a
 import numpy as np
 
 from orsia_atmosphere import LevelAtmosphere, integrate_profile
-from orsia_foundations.species import GasSpecies
+from orsia_foundations import GasSpecies
 
 levels = LevelAtmosphere(
     altitude_m=np.array([0.0, 1_000.0, 2_000.0], dtype=np.float64),
@@ -30,9 +40,39 @@ layers = integrate_profile(levels)
 print(layers.gas_molecules_m2[:, 0])  # CO2 molecules/m²: about [9.98e24, 9.11e24]
 ```
 
-Pressure and temperature give the total molecular density at each level through the ideal gas law. The abundances determine the dry-air and gas densities at that level. The trapezoidal rule gives each layer amount by multiplying the mean of the two boundary densities by the layer thickness. See the [altitude-profile API](src/orsia_atmosphere/column.py) and [profile tests](tests/test_column.py).
+Pressure and temperature give the total molecular density at each level through the ideal gas law. The abundances determine the dry-air and gas densities at that level. The trapezoidal rule gives each layer amount by multiplying the mean of the two boundary densities by the layer thickness.
 
-For the H₂O continuum, call `integrate_water_density_products(levels)` on the same altitude levels. Its two `(layer,)` vectors integrate `n_H2O²` and `n_H2O * n_dry`, respectively, in molecule squared per m⁵. It computes molecular densities at the boundaries using the same abundance convention as `integrate_profile`. For two density fields with boundary values `(a₀, a₁)` and `(b₀, b₁)` in a layer of thickness `dz`, the product integral is `dz * (2*a₀*b₀ + a₀*b₁ + a₁*b₀ + 2*a₁*b₁) / 6`. This result is exact for densities that vary linearly with altitude in the layer. If the profile omits H₂O, both vectors are zero. Use `float64` for moist profiles whose SI density products exceed the `float32` range. Keep the boundary profile for this calculation: a column amount alone does not determine its density-product integral.
+### Prepare a profile at surface altitude
+
+Use `orsia_atmosphere.column.ground_level_profile` to place the bottom boundary at the surface before integrating amounts. Supply the altitude in metres in the profile's vertical reference. The function retains the original levels above the surface and reuses an existing level at the same altitude. Between two levels it interpolates temperature and abundances in altitude and pressure in log pressure. When the altitude lies below the sampled profile or the bracket includes zero pressure, supply a `SurfaceLevel` with pressure, temperature and abundances rather than extrapolating. The prepared profile retains the original location and time. Pass the same profile to `integrate_profile` and `integrate_water_density_products` to align the layer amounts and density-product integrals.
+
+### Prepare water continuum inputs
+
+For [water continuum absorption](../orsia-spectroscopy/README.md#evaluate-the-mt_ckd-43-water-continuum), keep the boundary densities. A layer total alone cannot determine how much water is concentrated near the ground. Call `integrate_water_density_products(levels)` on the same profile as `integrate_profile`. It integrates the square of water number density and the product of water and dry-air number densities assuming linear variation between levels. Both results have one value per layer in molecules²/m⁵. Both are zero when H₂O is absent. Use `float64` if the products exceed the `float32` range.
+
+## Use the layer column
+
+Call `column_amounts()` to sum dry air and each gas separately. Form a dry-air mole fraction by dividing the selected gas total by the dry-air total on the same support. Only do so if the gas is present and the dry-air total is positive. Multiply the ratio by one million to express it in ppm.
+
+If you need different altitude boundaries, use `remap_uniform_in_altitude`. Each target layer receives a share of a source layer's amount equal to the overlap thickness divided by the source layer thickness. Keep the same bottom and top altitudes to preserve the column totals to rounding precision. A narrower range keeps only the overlapping amounts, and boundaries outside the source column are rejected.
+
+**Example: move the interior boundary from 1,000 m to 500 m.** Continue with `layers` from the altitude example. The new lower layer gets half of the original lower layer's amount because it covers half its thickness. The new upper layer gets the other half plus the full original upper layer. Both grids cover 0 to 2,000 m, so the column totals stay the same to rounding precision.
+
+```python
+from orsia_atmosphere import remap_uniform_in_altitude
+
+remapped = remap_uniform_in_altitude(
+    layers,
+    np.array([0.0, 500.0, 2_000.0], dtype=np.float64),
+)
+dry_air, gases = layers.column_amounts()
+remapped_dry_air, remapped_gases = remapped.column_amounts()
+np.testing.assert_allclose(remapped_dry_air, dry_air)
+np.testing.assert_allclose(remapped_gases, gases)
+
+co2_ppm = 1e6 * remapped_gases[remapped.species.index(GasSpecies("CO2"))] / remapped_dry_air
+print(f"{co2_ppm:.0f} ppm")  # 420 ppm
+```
 
 ## When you start with pressure samples
 
@@ -66,11 +106,11 @@ For `PressureProfile`, `PressureGasProfile` and `LevelAtmosphere`, supply `valid
 
 When both profiles specify a location, `hydrostatic_atmosphere` requires the same instant and collocated points. `collocate_gas_fractions` always requires both profiles to specify the same instant and collocated points. The comparison uses `GeographicPoint.is_collocated_with`.
 
-Changing the layer boundaries while keeping the same outer pressures preserves the column amounts to rounding precision. The estimated altitudes at shared pressures can change because the thickness calculation uses the temperature and humidity represented in each target layer. See the [hydrostatic API](src/orsia_atmosphere/hydrostatic.py) and [hydrostatic tests](tests/test_hydrostatic.py).
+Changing the layer boundaries while keeping the same outer pressures preserves the column amounts to rounding precision. The estimated altitudes at shared pressures can change because the thickness calculation uses the temperature and humidity represented in each target layer.
 
 ## Build a column from ERA5
 
-**Example: build a `LayerAtmosphere` from the model ground to 10 hPa.** Use `orsia-data[weather]` and a local [ERA5 pressure-level NetCDF4 file](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-pressure-levels?tab=download) with temperature (`t`) and specific humidity (`q`). The sample covers 32 pressure levels from 1000 to 10 hPa at 43.25° N, 7.00° E on 1 March 2024 at 12:00 UTC. The path is relative to the repository root and points to a local download. Use the path to your own copy to run the example offline.
+**Example: build a `LayerAtmosphere` from the model ground to 10 hPa.** Use `orsia-data[weather]` and a local [ERA5 pressure-level NetCDF4 file](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-pressure-levels?tab=download) with temperature (`t`) and specific humidity (`q`). The sample covers 32 pressure levels from 1000 to 10 hPa at 43.25° N, 7.00° E on 1 March 2024 at 12:00 UTC. Replace `era5.nc` with the path to your local file.
 
 The pressure-level file samples fixed pressures, so it does not locate the ground. The code uses values prepared from [ERA5 single-level data](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels?tab=download) at the same location and time. The surface pressure comes directly from ERA5. The geometric terrain altitude comes from surface geopotential using a spherical approximation. The 2 m temperature and the specific humidity estimated from the 2 m dew point approximate the temperature and humidity at the surface. When you change the location or time, prepare the matching surface inputs as well.
 
@@ -82,7 +122,7 @@ from orsia_data.products.atmosphere import sample_era5_thermodynamic_profile
 from orsia_foundations import GeographicPoint
 
 profile = sample_era5_thermodynamic_profile(
-    ".artifacts/era5/era5-pressure-levels-20240301T1200Z.nc",
+    "era5.nc",
     valid_time=datetime(2024, 3, 1, 12, tzinfo=UTC),
     location=GeographicPoint(latitude_deg=43.25, longitude_deg=7.0),
 )
@@ -106,35 +146,8 @@ print(f"Base: {era5_layers.altitude_boundaries_m[0]:.2f} m")  # Base: 42.11 m
 
 ## Prepare a pressure profile at the ground
 
-Call `ground_pressure_profile(profile, *, surface_pressure_pa, surface_temperature_k=None, surface_specific_humidity_kg_kg=None)` with collocated surface data. The result has one surface knot followed by the native knots with pressure strictly less than `surface_pressure_pa`. When the surface pressure equals a native pressure, the function uses that native knot unless the caller supplies both surface thermodynamic values. At any other surface pressure, supply both values. Otherwise the function reports the gap to the first above-ground knot. The caller determines whether the vertical interval between the knots is suitable for the calculation.
+Call `ground_pressure_profile(profile, *, surface_pressure_pa, surface_temperature_k=None, surface_specific_humidity_kg_kg=None)` with collocated surface data. The result has one surface knot followed by the native knots with pressure strictly less than `surface_pressure_pa`. When the surface pressure equals a native pressure, the function uses that native knot unless the caller supplies both surface thermodynamic values. At any other surface pressure, supply both values. Otherwise the function reports the gap to the first above-ground knot. Check whether the gap is small enough to resolve the variation near the ground.
 
 Pass the resulting profile, which retains its sample point, to `hydrostatic_atmosphere` with the first interface at surface pressure and the geometric terrain altitude as `bottom_altitude_m`. Align any gas fractions to the prepared profile, including the surface knot. The ground function does not fetch or derive surface values, verify collocation, convert geopotential to geometric altitude, or check terrain at individual interpolation corners. It cannot recover missing values that already prevented the reader from returning a profile.
 
-## Use the layer column
-
-Call `column_amounts()` to sum dry air and each gas separately. Form a dry-air mole fraction by dividing the selected gas total by the dry-air total on the same support. Only do so if the gas is present and the dry-air total is positive. Multiply the ratio by one million to express it in ppm.
-
-If you need different altitude boundaries, use `remap_uniform_in_altitude`. Each target layer receives a share of a source layer's amount equal to the overlap thickness divided by the source layer thickness. Keep the same bottom and top altitudes to preserve the column totals to rounding precision. A narrower range keeps only the overlapping amounts, and boundaries outside the source column are rejected.
-
-**Example: move the interior boundary from 1,000 m to 500 m.** Continue with `layers` from the altitude example. The new lower layer gets half of the original lower layer's amount because it covers half its thickness. The new upper layer gets the other half plus the full original upper layer. Both grids cover 0 to 2,000 m, so the column totals stay the same to rounding precision.
-
-```python
-from orsia_atmosphere import remap_uniform_in_altitude
-
-remapped = remap_uniform_in_altitude(
-    layers,
-    np.array([0.0, 500.0, 2_000.0], dtype=np.float64),
-)
-dry_air, gases = layers.column_amounts()
-remapped_dry_air, remapped_gases = remapped.column_amounts()
-np.testing.assert_allclose(remapped_dry_air, dry_air)
-np.testing.assert_allclose(remapped_gases, gases)
-
-dry, gases = remapped.column_amounts()
-co2_ppm = 1e6 * gases[remapped.species.index(GasSpecies("CO2"))] / dry
-print(f"{co2_ppm:.0f} ppm")  # 420 ppm
-```
-
-### Altitude of the surface
-
-Use `orsia_atmosphere.column.ground_level_profile` to place the bottom boundary at the surface before integrating amounts. Supply the altitude in metres in the profile's vertical reference. The function retains the original levels above the surface and reuses an existing level at the same altitude. Between two levels it interpolates temperature and abundances in altitude and pressure in log pressure. When the altitude lies below the sampled profile or the bracket includes zero pressure, supply a `SurfaceLevel` with pressure, temperature and abundances rather than extrapolating. The prepared profile retains the original location and time. Pass the same profile to `integrate_profile` and `integrate_water_density_products` to align the layer amounts and density-product integrals.
+[Run the examples from source](../../DEVELOPMENT.md#environment) · [Orsia libraries](../../README.md#libraries)

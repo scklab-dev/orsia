@@ -1,50 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="490" viewBox="0 0 800 490" role="img" aria-label="Full and selected solar spectra" aria-describedby="desc">
-  <desc id="desc">SolarSamples satisfies SolarSource and holds the full native spectrum. Its solar_irradiance method returns a SolarSelection with an independent copy of the selected samples and the declared reference distance in astronomical units. The two spectra have the same type.</desc>
-  <style>
-    text { font: 16px Menlo, Consolas, monospace; fill: #263d54; }
-    .name { font: bold 18px Arial, sans-serif; fill: #162f47; }
-    .note { font: 16px Arial, sans-serif; fill: #38536a; }
-    .card { fill: white; stroke: #91a6b8; stroke-width: 1.2; }
-    .rule { stroke: #c8d6e0; }
-  </style>
-  <rect width="800" height="490" rx="12" fill="#f5f8fb"/>
-
-  <g id="protocol">
-    <rect x="16" y="16" width="768" height="90" rx="8" fill="white" stroke="#27618a"/>
-    <path d="M16 60V24q0-8 8-8h752q8 0 8 8v36Z" fill="#184e75"/>
-    <text class="name" x="34" y="45" style="fill:white">SolarSource</text>
-    <text class="note" x="766" y="44" text-anchor="end" style="fill:white">«protocol»</text>
-    <text x="34" y="89" style="font-size:15px">solar_irradiance(interval_nm, *, require_uncertainty=False): <tspan style="font-weight:bold;fill:#08665f">SolarSelection</tspan></text>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="213" viewBox="0 0 800 213" role="img" aria-labelledby="title desc">
+  <title id="title">Select samples from a solar irradiance file</title>
+  <desc id="desc">The file contains three wavelengths. The request starts at the second wavelength and extends beyond the file. Only 501 and 502 nm are returned.</desc>
+  <rect width="800" height="213" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M210 47v143" fill="none" stroke="#91aec4" stroke-width="1" stroke-dasharray="4 5"/>
+    <text x="210" y="36" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">500</text>
+    <path d="M315 47v143" fill="none" stroke="#91aec4" stroke-width="1" stroke-dasharray="4 5"/>
+    <text x="315" y="36" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">501</text>
+    <path d="M420 47v143" fill="none" stroke="#91aec4" stroke-width="1" stroke-dasharray="4 5"/>
+    <text x="420" y="36" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">502</text>
+    <path d="M525 47v143" fill="none" stroke="#91aec4" stroke-width="1" stroke-dasharray="4 5"/>
+    <text x="525" y="36" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">503</text>
+    <path d="M630 47v143" fill="none" stroke="#91aec4" stroke-width="1" stroke-dasharray="4 5"/>
+    <text x="630" y="36" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">504</text>
+    <path d="M735 47v143" fill="none" stroke="#91aec4" stroke-width="1" stroke-dasharray="4 5"/>
+    <text x="735" y="36" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">505</text>
+    <text x="164" y="36" font-size="17" fill="#48647a" text-anchor="end">Wavelength (nm)</text>
+    <text x="164" y="79" font-size="18" fill="#143752" text-anchor="end" font-weight="bold">File</text>
+    <text x="164" y="131" font-size="18" fill="#143752" text-anchor="end" font-weight="bold">Requested</text>
+    <text x="164" y="183" font-size="18" fill="#143752" text-anchor="end" font-weight="bold">Returned</text>
+    <circle cx="210" cy="73" r="8" fill="#28638b"/>
+    <circle cx="315" cy="73" r="8" fill="#28638b"/>
+    <circle cx="420" cy="73" r="8" fill="#28638b"/>
+    <path d="M315 125H735" fill="none" stroke="#28638b" stroke-width="4"/>
+    <path d="M315 114V136 M735 114V136" fill="none" stroke="#28638b" stroke-width="3"/>
+    <circle cx="315" cy="177" r="8" fill="#006f6b"/>
+    <circle cx="420" cy="177" r="8" fill="#006f6b"/>
   </g>
-  <g fill="none" stroke="#27618a" stroke-width="2" stroke-linejoin="round">
-    <path d="M204 154V120" stroke-dasharray="6 4"/>
-    <path d="M204 107l-8 13h16Z"/>
-  </g>
-
-  <g id="source-and-result">
-    <rect class="card" x="16" y="154" width="376" height="82" rx="7"/>
-    <text class="name" x="204" y="183" text-anchor="middle">SolarSamples</text>
-    <text x="204" y="216" text-anchor="middle">reference_distance_au: float | None</text>
-    <rect x="408" y="154" width="376" height="82" rx="7" fill="#d5f3ed" stroke="#38867d" stroke-width="1.2"/>
-    <text class="name" x="596" y="183" text-anchor="middle" style="fill:#085851">SolarSelection</text>
-    <text x="596" y="216" text-anchor="middle">reference_distance_au: float</text>
-  </g>
-  <g id="fields">
-    <path d="M42 236v75m-6-7 6 7 6-7M434 236v75m-6-7 6 7 6-7" fill="none" stroke="#405c73" stroke-width="2" stroke-linejoin="round"/>
-    <text x="58" y="268">spectrum</text>
-    <text class="note" x="58" y="290">All native samples</text>
-    <text x="450" y="268">spectrum</text>
-    <text class="note" x="450" y="290">Copy of selected samples</text>
-  </g>
-
-  <g id="spectrum">
-    <rect class="card" x="16" y="312" width="376" height="162" rx="7"/>
-    <text class="name" x="204" y="341" text-anchor="middle">SolarIrradianceSpectrum</text>
-    <path class="rule" d="M16 355H392"/>
-    <text x="42" y="383">wavelengths_nm</text>
-    <text x="42" y="408">irradiance_per_nm</text>
-    <text x="42" y="433">uncertainty_per_nm</text>
-    <text x="42" y="458">bandwidth_nm</text>
-  </g>
-  <use xlink:href="#spectrum" x="392"/>
 </svg>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="283" viewBox="0 0 800 283" role="img" aria-labelledby="title desc">
+  <title id="title">Integrate a puff over two cells and two layers</title>
+  <desc id="desc">Schematic shading shows the puff centre and spread, not a cutoff. The integration box spans 200 m in x and y and 100 m in z. Its mass is 1.78 kg out of 2 kg.</desc>
+  <rect width="800" height="283" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <text x="211" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Puff at y = 0 (schematic)</text>
+    <text x="612" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Mass inside the grid</text>
+    <rect x="78" y="66" width="300" height="150" rx="0" fill="#ffffff" stroke="none"/>
+  <ellipse cx="228" cy="141" rx="150" ry="75" fill="#e1f4ef"/>
+  <ellipse cx="228" cy="141" rx="112.5" ry="56.25" fill="#b1e6db"/>
+  <ellipse cx="228" cy="141" rx="75" ry="37.5" fill="#77c9bf"/>
+  <ellipse cx="228" cy="141" rx="37.5" ry="18.75" fill="#36988e"/>
+    <path d="M78 66H378V216H78Z M228 66V216 M78 141H378" fill="none" stroke="#28638b" stroke-width="1.8"/>
+    <path d="M76 216H399" fill="none" stroke="#143752" stroke-width="3"/>
+    <circle cx="228" cy="141" r="6" fill="#143752"/>
+    <text x="64" y="71" font-size="16" fill="#143752" text-anchor="end">100 m</text>
+    <text x="64" y="146" font-size="16" fill="#143752" text-anchor="end">50 m</text>
+    <text x="64" y="221" font-size="16" fill="#143752" text-anchor="end">0 m</text>
+    <text x="78" y="243" font-size="16" fill="#143752" text-anchor="middle">−100 m</text>
+    <text x="228" y="243" font-size="16" fill="#143752" text-anchor="middle">0 m</text>
+    <text x="378" y="243" font-size="16" fill="#143752" text-anchor="middle">100 m</text>
+    <text x="228" y="266" font-size="16" fill="#48647a" text-anchor="middle">x position</text>
+    <path d="M425 24V251" fill="none" stroke="#91aec4" stroke-width="1"/>
+    <text x="612" y="76" font-size="18" fill="#143752" text-anchor="middle">2 kg in the full puff</text>
+    <rect x="469" y="96" width="286" height="40" rx="4" fill="#f8e6d3" stroke="#91aec4"/>
+    <rect x="469" y="96" width="255" height="40" rx="4" fill="#006f6b" stroke="none"/>
+    <text x="596" y="123" font-size="18" fill="#ffffff" text-anchor="middle" font-weight="bold">1.78 kg inside</text>
+    <path d="M740 140V158H702" fill="none" stroke="#9f4b0d" stroke-width="1.7"/>
+    <text x="694" y="164" font-size="17" fill="#9f4b0d" text-anchor="end" font-weight="bold">0.22 kg outside</text>
+    <text x="612" y="211" font-size="17" fill="#143752" text-anchor="middle">Two cells, each 200 m wide in y</text>
+    <text x="612" y="238" font-size="17" fill="#143752" text-anchor="middle">Reflecting ground at z = 0</text>
+  </g>
+</svg>

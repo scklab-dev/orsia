@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="242" viewBox="0 0 800 242" role="img" aria-labelledby="title desc">
+  <title id="title">Three levels define two layers</title>
+  <desc id="desc">The bottom layer is row 0. Add the amounts in both layers to get the column amount. Values are rounded.</desc>
+  <rect width="800" height="242" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <text x="75" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Altitude</text>
+    <text x="300" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">CO₂ per layer</text>
+    <text x="644" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">CO₂ column</text>
+    <rect x="136" y="58" width="328" height="78" rx="0" fill="#dcecf9" stroke="none"/>
+    <text x="300" y="90" font-size="16" fill="#48647a" text-anchor="middle">Layer 1</text>
+    <text x="300" y="117" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">9.11 × 10²⁴ molecules/m²</text>
+    <rect x="136" y="136" width="328" height="78" rx="0" fill="#d4f3ec" stroke="none"/>
+    <text x="300" y="168" font-size="16" fill="#48647a" text-anchor="middle">Layer 0</text>
+    <text x="300" y="195" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">9.98 × 10²⁴ molecules/m²</text>
+    <path d="M124 58H464" fill="none" stroke="#28638b" stroke-width="2"/>
+    <circle cx="136" cy="58" r="5" fill="#28638b"/>
+    <text x="100" y="64" font-size="17" fill="#143752" text-anchor="end">2000 m</text>
+    <path d="M124 136H464" fill="none" stroke="#28638b" stroke-width="2"/>
+    <circle cx="136" cy="136" r="5" fill="#28638b"/>
+    <text x="100" y="142" font-size="17" fill="#143752" text-anchor="end">1000 m</text>
+    <path d="M124 214H464" fill="none" stroke="#28638b" stroke-width="2"/>
+    <circle cx="136" cy="214" r="5" fill="#28638b"/>
+    <text x="100" y="220" font-size="17" fill="#143752" text-anchor="end">0 m</text>
+    <path d="M477 58h9v156h-9" fill="none" stroke="#48647a" stroke-width="2"/>
+    <path d="M486 136h35m-9 -7 9 7 -9 7" fill="none" stroke="#48647a" stroke-width="2.4"/>
+    <rect x="532" y="87" width="244" height="98" rx="9" fill="#143752" stroke="none"/>
+    <text x="654" y="117" font-size="17" fill="#ffffff" text-anchor="middle">0 to 2000 m</text>
+    <text x="654" y="147" font-size="23" fill="#ffffff" text-anchor="middle" font-weight="bold">1.91 × 10²⁵</text>
+    <text x="654" y="170" font-size="17" fill="#ffffff" text-anchor="middle">molecules/m²</text>
+  </g>
+</svg>

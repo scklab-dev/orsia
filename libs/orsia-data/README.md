@@ -1,33 +1,29 @@
 # Orsia Data
 
-Read physical quantities from local products or supply them in memory. For a profile, pass the time and a `GeographicPoint` to `source.pressure_profile`. The same call works with a synthetic profile, a local ERA5 file or a forecast. The source returns a `PressureProfile` at the requested time and location. For an image, open the product and [read a band](#surface-reflectance) by name. The band carries its own grid and metadata.
+Read an atmospheric profile at a site, extract a band from a satellite image or select samples from a spectrum. Readers work offline. If you already have the product, go straight to the [quantity you need](#choose-a-quantity). Otherwise, [find or download a product](#acquire-a-product) first.
 
-| What do you need to do? | Where to start |
-| --- | --- |
-| Write processing code that accepts different sources | Import the protocol or data type for the quantity from [`orsia_data.sources`](src/orsia_data/sources/). This package also provides in-memory sources. |
-| Read a file you already have | Configure a reader from [`orsia_data.products`](src/orsia_data/products/). The reader works offline. |
-| Find or download a file | Use [`orsia_data.acquisition`](#acquire-a-product) separately. Keep the [acquisition record in your application](#record-provenance-in-the-application). |
+To try the library without external data, [query an in-memory profile](#use-a-profile-in-memory) or [select wavelengths from a small CSV](#solar-irradiance). To adapt a file example, change both the path and the selection to match your product.
 
 ## Choose a quantity
 
-Use Python 3.14 and install the [extra](pyproject.toml) for your quantity, for example `orsia-data[weather]`. The base package uses only the standard library. In the Orsia Next workspace, follow the [development setup](../../DEVELOPMENT.md#environment) and use `devbox run -- just python` from the workspace root.
+Use Python 3.14 and install the [extra](pyproject.toml) for your data, such as `orsia-data[weather]`. To run from a source checkout, follow the [setup instructions](../../DEVELOPMENT.md#environment).
 
-| Example | Protocol or data type in `orsia_data.sources` | Extra |
+| Task | Local input | Extra |
 | --- | --- | --- |
-| [Use the same code for a synthetic profile and ERA5](#atmospheric-profiles) | `atmosphere.PressureProfileSource` | `weather` |
-| [Read a Sentinel-2 band and check its mask](#surface-reflectance) | `reflectance.SurfaceReflectanceBand` | `imagery` |
-| [Check the wavelengths returned from a solar spectrum](#solar-irradiance) | `solar.SolarSource` | `solar` |
-| [Read point heights from a Copernicus tile](#terrain-heights) | `terrain.ElevationSource` | `terrain` |
-| [Select HITRAN lines by isotopologue](#spectral-lines-and-water-continuum) | `spectroscopy.LineSource`, `spectroscopy.WaterContinuumSource` | `spectroscopy` |
-| [Find one element set by object and epoch](#orbital-elements) | `orbits.OrbitalElementSource` | `orbits` |
+| [Sample temperature and humidity](#atmospheric-profiles) | ERA5 NetCDF4, GFS GRIB2 or IFS GRIB2 | `weather` |
+| [Read reflectance and check the mask](#surface-reflectance) | Sentinel-2 L2A SAFE directory | `imagery` |
+| [Select a wavelength interval](#solar-irradiance) | LISIRD CSV | `solar` |
+| [Read point heights](#terrain-heights) | Copernicus GeoTIFF | `terrain` |
+| [Select lines or water continuum data](#spectral-lines-and-water-continuum) | HITRAN line list or MT_CKD reference | `spectroscopy` |
+| [Find orbital elements by object and epoch](#orbital-elements) | GP OMM JSON or TLE | `orbits` |
 
-The first profile example and the solar example run without input files. For the other examples, replace the paths and selection criteria with ones that match your local products.
+Check the returned grid, mask or sample coordinates before using the values. A successful request can cover only part of the desired interval. If a reader rejects the request, [check the reason](#handle-selection-errors) before changing the selection.
 
 ## Atmospheric profiles
 
 ### Use a profile in memory
 
-**Example: report the temperature at the largest pressure in the profile.** `PressureProfileSource` is a Python protocol: any object with a compatible `pressure_profile` method can supply the data. Wrap a `PressureProfile` in `FixedPressureSource` to test the function with two synthetic levels.
+**Example: report the temperature at the largest pressure in the profile.** Start with two synthetic levels. The same `report_temperature` function can then read a local file.
 
 ```python
 from datetime import UTC, datetime
@@ -56,18 +52,14 @@ profile = PressureProfile(
     location=site,
 )
 source = FixedPressureSource(profile)
-report_temperature(source, time, site)  # 100000.0 Pa 290.0 K
+report_temperature(source, time, site)
 ```
 
-The source requires a timezone-aware `valid_time` and a [GeographicPoint](../orsia-foundations/README.md#geographic-points) as `location`. It compares times in UTC and longitudes modulo 360°.
+The example prints `100000.0 Pa 290.0 K`. The source requires a timezone-aware `valid_time` and a [GeographicPoint](../orsia-foundations/README.md#geographic-points) as `location`. It compares times in UTC and longitudes modulo 360°.
 
 `PressureProfile` stores three read-only vectors of the same length and precision (`float32` or `float64`). Pressure decreases from bottom to top, so index 0 gives the highest pressure in the profile. That level can differ from the ground pressure. Specific humidity is the mass of water vapour per unit mass of moist air, in kg/kg.
 
 ### Change the source
-
-In the class diagrams, a dashed line with a hollow triangle points to the protocol that a class satisfies. A solid arrow names a field that holds a reference. The diagrams show selected members and omit type parameters.
-
-![ERA5PressureSource, FixedPressureSource and ForecastSource all satisfy PressureProfileSource. Each returns a PressureProfile.](diagrams/pressure-profiles.svg)
 
 **Example: run the same function on ERA5.** Continue in the same session with an ERA5 pressure-level NetCDF4 file that covers 57° N, 7° W at the specified time and contains temperature (`t`) and specific humidity (`q`).
 
@@ -88,14 +80,14 @@ For local GFS or IFS GRIB2 files, use `ForecastSource` with `product="noaa-gfs"`
 
 ### Other atmospheric quantities
 
-Import the protocols and request types from [`orsia_data.sources.atmosphere`](src/orsia_data/sources/atmosphere.py) and the readers from [`orsia_data.products.atmosphere`](src/orsia_data/products/atmosphere/). To repeat a selection in memory, wrap the sample in the corresponding fixed source from `orsia_data.sources.atmosphere`. The source raises `MissingCapability` if the request falls outside the sample’s support.
+Import readers from `orsia_data.products.atmosphere`. To reuse a sample in memory, choose the corresponding fixed source from `orsia_data.sources.atmosphere`. Requests outside the fixed sample’s coverage raise `MissingCapability`.
 
-| Protocol | Reader | Request |
+| Quantity | Reader | Request |
 | --- | --- | --- |
-| `SurfaceFieldSource` | `ERA5SurfaceSource` or `FixedSurfaceSource` | `surface_field(valid_time=..., location=..., quantity=...)` for `SurfaceQuantity.PRESSURE` (Pa) or `SurfaceQuantity.GEOPOTENTIAL` (m²/s²) |
-| `CompositionSource` | `EGG4Source` or `FixedCompositionSource` | `composition_profile(valid_time=..., location=..., species=...)` returns a `PressureGasProfile` for the requested gas on pressure levels |
-| `ColumnOpticsSource` | `CAMSOpticsSource` or `FixedColumnOpticsSource` | `column_optics(quantity=..., valid_time=..., wavelength_nm=...)` for a masked grid at one UTC instant and wavelength |
-| `AltitudeReferenceSource` | `RFMSource` or `FixedAltitudeSource` | `altitude_reference(species=...)` returns an `AltitudeReference` with all altitude levels and the required gases |
+| Surface pressure or geopotential | `ERA5SurfaceSource` or `FixedSurfaceSource` | `surface_field(valid_time=..., location=..., quantity=...)` for `SurfaceQuantity.PRESSURE` (Pa) or `SurfaceQuantity.GEOPOTENTIAL` (m²/s²) |
+| Gas profile | `EGG4Source` or `FixedCompositionSource` | `composition_profile(valid_time=..., location=..., species=...)` returns a `PressureGasProfile` for the requested gas on pressure levels |
+| Column optics | `CAMSOpticsSource` or `FixedColumnOpticsSource` | `column_optics(quantity=..., valid_time=..., wavelength_nm=...)` for a masked grid at one UTC instant and wavelength |
+| Gases by altitude | `RFMSource` or `FixedAltitudeSource` | `altitude_reference(species=...)` returns an `AltitudeReference` with all altitude levels and the required gases |
 
 For the next step, see [Build a column from ERA5](../orsia-atmosphere/README.md#build-a-column-from-era5).
 
@@ -118,8 +110,6 @@ if red.valid.any():
 `open_sentinel2_l2a` returns a `Sentinel2L2A` inventory without decoding the images. `product.bands` contains one `BandMetadata` entry per local native image. The acquisition time (UTC) and central wavelength (nm) can be `None`. If several tiles contain the band, pass `tile=` with the granule directory name shown in the inventory. Keep the files unchanged between inspection and reading.
 
 `read_band` returns a `SurfaceReflectanceBand`. Its `metadata` field refers to the selected entry in `product.bands`, even when you read only a window.
-
-![Sentinel2L2A.read_band returns a SurfaceReflectanceBand with a grid for the returned pixels. Its BandMetadata retains the full native grid and an optional BandResponse.](diagrams/surface-reflectance-classes.svg)
 
 Use `product.read_band("B04")` for the whole band. For a window, specify zero-based slices with an exclusive stop and step 1. The reader rejects empty windows, negative indices and windows that extend outside the band. The JPEG 2000 decoder can load the entire selected image even for a small window.
 
@@ -156,11 +146,11 @@ with TemporaryDirectory() as directory:
     assert selection.spectrum.irradiance_per_nm.tolist() == [1.9, 1.7]
 ```
 
-`open_lisird` returns `SolarSamples`. You can also construct `SolarSamples` from a [spectrum in memory](../orsia-radiative/README.md). The source holds the full spectrum. `SolarSelection` holds independent copies of the samples in the closed interval, without interpolation or distance scaling.
+![The file contains 500, 501 and 502 nm. Of the samples in the file, only 501 and 502 nm fall in the requested interval from 501 to 505 nm.](diagrams/solar-irradiance.svg)
 
-![SolarSamples holds the full spectrum. SolarSelection holds a copy of the selected samples and their reference distance in au.](diagrams/solar-irradiance.svg)
+`open_lisird` returns `SolarSamples` with the full spectrum. `SolarSelection` contains only the samples in the closed interval. Selection does not interpolate or scale the irradiance for distance.
 
-The request extends to 505 nm, but the file ends at 502 nm. The selected spectrum can therefore cover only part of the interval. If the calculation needs samples through 505 nm, check the last wavelength in `selection.spectrum.wavelengths_nm` before using the result. Irradiance and its uncertainty are in W m⁻² nm⁻¹. A missing reference distance, a missing required uncertainty column or an interval with no samples raises `MissingCapability`.
+Check `selection.spectrum.wavelengths_nm` before using the result. If your calculation needs data through 505 nm, this file stops 3 nm too early. Irradiance and its uncertainty are in W m⁻² nm⁻¹. A missing reference distance, a missing required uncertainty column or an interval with no samples raises `MissingCapability`.
 
 ## Terrain heights
 
@@ -251,9 +241,7 @@ print(access.item_id, access.key, access.alternate)
 
 For the [Sentinel-2 example](#surface-reflectance), a standalone JP2 lacks the SAFE metadata. If the catalogue offers the product ZIP, use `resolve_asset(item, "Product")` for its primary access and extract the archive after transfer. `CdseClient.download_asset` requires a trusted HTTPS host, `CdseAuth`, a new destination and a byte limit. S3 requires a separate transfer client. The adapter never substitutes a different asset or access.
 
-`read_item` and `StacClient.items` return a `LocatedItem` containing a `stac_pydantic.Item`. `select_assets` returns copies of matching assets. For relative addresses, use the local Item path, a unique online `self` link or an explicit `document_url` if the base is unknown. Resolution does not fetch extension schemas.
-
-For online searches, `StacClient.search` passes extension parameters such as `filter` and `filter-lang` to the catalogue. PySTAC Client follows pagination links over Orsia HTTPS. The page limit excludes the landing request. Each response has a byte limit, with no retries or HTTP redirects. Use `pages` for native JSON, including partial responses from `fields`, or `read_document` for local JSON.
+For online searches, `StacClient.search` accepts catalogue filters. Set page and response size limits. Use `pages` for native JSON, including partial responses. Resolve relative asset paths against the local Item path or its unique online `self` link. Supply `document_url` if the base is unknown.
 
 ### Acquisition entry points
 
@@ -279,11 +267,6 @@ Transfers publish complete files without replacing existing paths. If a multi-ti
 
 ### Record provenance in the application
 
-- **Acquisition:** retain the provider, dataset, edition or cycle, exact selection and SHA-256 with the native file. A matching digest verifies byte identity against a reference. It cannot establish authenticity, edition, coverage or scientific accuracy.
-- **Selection:** record the request and associate it with the input file in the application. Use the returned axes, grids and masks to check the actual coverage. Record subsequent modelling choices separately.
+Keep the product edition, selection and any conversions with your analysis. Use `orsia_data.acquisition.transfer.file_sha256(path)` to check whether two runs used the same file. A file digest cannot establish coverage or identify the release behind a provider’s `current` label.
 
-`CdseClient.download_asset`, HITRAN and Space-Track transfers return the path to the native file without writing a receipt. The application can use `orsia_data.acquisition.transfer.file_sha256(path)` to calculate the digest.
-
-HITRAN requests gzip from the fixed-width endpoint used by HAPI and verifies the stream before publishing the decoded `lines.data`, even for a successful empty selection. HAPI generates its header locally. For HITRAN and LISIRD, `current` does not identify a fixed release.
-
-See the [offline receipt examples](../../notebooks/support/README.md). Local fixtures and simulated transfers do not verify live credentials, catalogue availability, provider behaviour or the current LISIRD CSV schema.
+[Orsia libraries](../../README.md#libraries)

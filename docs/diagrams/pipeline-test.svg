@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="296" viewBox="0 0 880 296" role="img" aria-label="Testing and reusing a retrieval pipeline" aria-describedby="desc">
+  <desc id="desc">For a test scene, simulate detector counts and run the pipeline. Subtract the known surface reflectance and optical depth from their respective estimates to find the retrieval errors. For real observations, run the same pipeline on decoded counts to estimate both quantities.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#426581"/>
+    </marker>
+    <marker id="reference" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#00766f"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: Arial, sans-serif; font-size: 17px; text-anchor: middle; fill: #344f66 }
+    .label { font-size: 19px; font-weight: bold; fill: #122f49 }
+    .node { fill: white; stroke: #c1d4e1; stroke-width: 1.5 }
+    .flow { fill: none; stroke: #426581; stroke-width: 2.5; marker-end: url(#arrow) }
+    .step { fill: #ebf7ff; font-size: 18px }
+  </style>
+  <rect width="880" height="296" rx="12" fill="#f2f7fa"/>
+
+  <path d="M88 56V36Q88 26 98 26H236 M614 26H752Q762 26 762 36V52" fill="none" stroke="#00766f" stroke-width="2.5" marker-end="url(#reference)"/>
+  <text x="425" y="32" style="font-weight:bold;fill:#00655f">Known reflectance and optical depth</text>
+
+  <rect class="node" x="18" y="56" width="140" height="100" rx="10"/>
+  <g transform="translate(55 69)">
+    <rect width="66" height="46" rx="5" fill="#d5eafa"/>
+    <circle cx="49" cy="13" r="8" fill="#f1a735"/>
+    <path d="M0 26L17 13 40 33 66 23V46H0Z" fill="#69bdb1"/>
+    <path d="M0 40Q29 19 66 38V46H0Z" fill="#00766f"/>
+  </g>
+  <text class="label" x="88" y="142">Test scene</text>
+  <path class="flow" d="M158 106H189"/>
+  <rect class="node" x="193" y="56" width="202" height="100" rx="10"/>
+  <text class="label" x="294" y="86">Simulated counts</text>
+  <text x="294" y="113">Model the optics</text>
+  <text x="294" y="135">and detector noise</text>
+  <path class="flow" d="M395 106H427"/>
+
+  <rect class="node" x="18" y="178" width="140" height="100" rx="10"/>
+  <g transform="translate(88 211) rotate(-35)" stroke="#235881" stroke-width="2" stroke-linejoin="round">
+    <path d="M-24 0H24"/>
+    <path d="M-26 -7H-12V7H-26Z M12 -7H26V7H12Z" fill="#3989bd"/>
+    <path d="M-19 -6V6M19 -6V6M-25 0H-13M13 0H25" stroke="#fff" stroke-width="1"/>
+    <rect x="-7" y="-11" width="14" height="21" rx="2" fill="#d5eafa"/>
+    <path d="M-4 10V14H4V10" fill="#235881"/>
+  </g>
+  <path d="M56 243Q88 230 120 243" fill="none" stroke="#3989bd" stroke-width="2.5"/>
+  <text class="label" x="88" y="264">Instrument</text>
+  <path class="flow" d="M158 228H189"/>
+  <rect class="node" x="193" y="178" width="202" height="100" rx="10"/>
+  <text class="label" x="294" y="208">Decoded counts</text>
+  <text x="294" y="235">Use the recorded</text>
+  <text x="294" y="257">detector data</text>
+  <path class="flow" d="M395 228H427"/>
+
+  <rect x="431" y="56" width="195" height="222" rx="12" fill="#143853"/>
+  <text x="528.5" y="106" style="font-size:22px;font-weight:bold;fill:white">Same pipeline</text>
+  <path d="M453 126H604" stroke="#63839b" stroke-width="1.5"/>
+  <text class="step" x="528.5" y="159">Calibrate counts</text>
+  <text class="step" x="528.5" y="195">Select valid reads</text>
+  <text class="step" x="528.5" y="231">Fit your model</text>
+
+  <path class="flow" d="M626 106H658"/>
+  <rect x="662" y="56" width="200" height="100" rx="10" fill="#def4ef" stroke="#6ab4ab" stroke-width="1.5"/>
+  <text class="label" x="762" y="86">Retrieval errors</text>
+  <text x="762" y="113">Estimated values</text>
+  <text x="762" y="135">minus known values</text>
+  <path class="flow" d="M626 228H658"/>
+  <rect class="node" x="662" y="178" width="200" height="100" rx="10"/>
+  <text class="label" x="762" y="208">Estimates</text>
+  <text x="762" y="235">Surface reflectance</text>
+  <text x="762" y="257">and optical depth</text>
+</svg>

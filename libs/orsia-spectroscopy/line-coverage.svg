@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="225" viewBox="0 0 800 225" role="img" aria-labelledby="title desc">
+  <title id="title">Allow for lines outside the calculation grid</title>
+  <desc id="desc">With a 0.5 inverse centimetre cutoff on each side, line centres from 999 through 1001 can contribute to the grid from 999.5 through 1000.5.</desc>
+  <rect width="800" height="225" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <text x="400" y="30" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Line-centre coverage needed for the example</text>
+    <text x="400" y="59" font-size="17" fill="#48647a" text-anchor="middle">No pressure shift</text>
+    <rect x="64" y="84" width="672" height="56" rx="5" fill="#dcecf9" stroke="#91aec4"/>
+    <rect x="232" y="84" width="336" height="56" rx="0" fill="#006f6b" stroke="none"/>
+    <text x="148" y="119" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">Padding</text>
+    <text x="400" y="119" font-size="19" fill="#ffffff" text-anchor="middle" font-weight="bold">Calculation grid</text>
+    <text x="652" y="119" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">Padding</text>
+    <path d="M64 140v9" fill="none" stroke="#143752" stroke-width="1.5"/>
+    <text x="64" y="173" font-size="17" fill="#143752" text-anchor="middle">999</text>
+    <path d="M232 140v9" fill="none" stroke="#143752" stroke-width="1.5"/>
+    <text x="232" y="173" font-size="17" fill="#143752" text-anchor="middle">999.5</text>
+    <path d="M400 140v9" fill="none" stroke="#143752" stroke-width="1.5"/>
+    <text x="400" y="173" font-size="17" fill="#143752" text-anchor="middle">1000</text>
+    <path d="M568 140v9" fill="none" stroke="#143752" stroke-width="1.5"/>
+    <text x="568" y="173" font-size="17" fill="#143752" text-anchor="middle">1000.5</text>
+    <path d="M736 140v9" fill="none" stroke="#143752" stroke-width="1.5"/>
+    <text x="736" y="173" font-size="17" fill="#143752" text-anchor="middle">1001</text>
+    <text x="400" y="205" font-size="17" fill="#48647a" text-anchor="middle">Vacuum wavenumber (cm⁻¹)</text>
+  </g>
+</svg>

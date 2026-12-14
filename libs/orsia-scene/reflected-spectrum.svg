@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="235" viewBox="0 0 800 235" role="img" aria-labelledby="title desc">
+  <title id="title">The same surface at two wavelengths</title>
+  <desc id="desc">With equal illumination and reflectance, a total depth of 0.6 leaves about 55 percent of the transparent radiance. Bars start at zero.</desc>
+  <rect width="800" height="235" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <text x="117" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Wavelength</text>
+    <text x="305" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Total depth</text>
+    <text x="556" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Radiance at the pupil</text>
+    <text x="556" y="56" font-size="16" fill="#48647a" text-anchor="middle">W m⁻² sr⁻¹ nm⁻¹</text>
+    <text x="117" y="102" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">1600 nm</text>
+    <text x="305" y="102" font-size="19" fill="#143752" text-anchor="middle">0 + 0</text>
+    <rect x="401" y="76" width="300" height="38" rx="4" fill="#ffffff" stroke="#91aec4"/>
+    <rect x="401" y="76" width="300" height="38" rx="4" fill="#006f6b" stroke="none"/>
+    <text x="551.0" y="102" font-size="18" fill="#ffffff" text-anchor="middle" font-weight="bold">0.02865</text>
+    <text x="117" y="168" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">1650 nm</text>
+    <text x="305" y="168" font-size="19" fill="#143752" text-anchor="middle">0.3 + 0.3</text>
+    <rect x="401" y="142" width="300" height="38" rx="4" fill="#ffffff" stroke="#91aec4"/>
+    <rect x="401" y="142" width="165" height="38" rx="4" fill="#28638b" stroke="none"/>
+    <text x="483.5" y="168" font-size="18" fill="#ffffff" text-anchor="middle" font-weight="bold">0.01572</text>
+    <path d="M401 64V192" fill="none" stroke="#48647a" stroke-width="2"/>
+    <text x="401" y="215" font-size="16" fill="#48647a" text-anchor="middle">0</text>
+    <text x="701" y="215" font-size="16" fill="#48647a" text-anchor="middle">0.02865</text>
+    <text x="305" y="215" font-size="16" fill="#48647a" text-anchor="middle">Sun + view</text>
+  </g>
+</svg>

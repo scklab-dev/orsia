@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="234" viewBox="0 0 800 234" role="img" aria-labelledby="title desc">
+  <title id="title">Coadd aligned cells before selection</title>
+  <desc id="desc">The mean uses both samples for cells 0 and 3. Only exposure A supplies cell 1. Both lack cell 2. Selecting cells 3, 2 and 0 returns 10 followed by 4.</desc>
+  <rect width="800" height="234" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <text x="229" y="30" font-size="17" fill="#48647a" text-anchor="middle" font-weight="bold">Cell 0</text>
+    <text x="330" y="30" font-size="17" fill="#48647a" text-anchor="middle" font-weight="bold">Cell 1</text>
+    <text x="431" y="30" font-size="17" fill="#48647a" text-anchor="middle" font-weight="bold">Cell 2</text>
+    <text x="532" y="30" font-size="17" fill="#48647a" text-anchor="middle" font-weight="bold">Cell 3</text>
+    <text x="155" y="71" font-size="18" fill="#143752" text-anchor="end" font-weight="bold">Exposure A</text>
+    <rect x="183" y="43" width="92" height="42" rx="5" fill="#ffffff" stroke="none"/>
+    <text x="229" y="71" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">2</text>
+    <rect x="284" y="43" width="92" height="42" rx="5" fill="#ffffff" stroke="none"/>
+    <text x="330" y="71" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">6</text>
+    <rect x="385" y="43" width="92" height="42" rx="5" fill="#faecdc" stroke="none"/>
+    <text x="431" y="71" font-size="17" fill="#9f4b0d" text-anchor="middle" font-weight="bold">Missing</text>
+    <rect x="486" y="43" width="92" height="42" rx="5" fill="#ffffff" stroke="none"/>
+    <text x="532" y="71" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">8</text>
+    <text x="155" y="122" font-size="18" fill="#143752" text-anchor="end" font-weight="bold">Exposure B</text>
+    <rect x="183" y="94" width="92" height="42" rx="5" fill="#ffffff" stroke="none"/>
+    <text x="229" y="122" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">6</text>
+    <rect x="284" y="94" width="92" height="42" rx="5" fill="#faecdc" stroke="none"/>
+    <text x="330" y="122" font-size="17" fill="#9f4b0d" text-anchor="middle" font-weight="bold">Missing</text>
+    <rect x="385" y="94" width="92" height="42" rx="5" fill="#faecdc" stroke="none"/>
+    <text x="431" y="122" font-size="17" fill="#9f4b0d" text-anchor="middle" font-weight="bold">Missing</text>
+    <rect x="486" y="94" width="92" height="42" rx="5" fill="#ffffff" stroke="none"/>
+    <text x="532" y="122" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">12</text>
+    <text x="155" y="184" font-size="18" fill="#143752" text-anchor="end" font-weight="bold">Coadd</text>
+    <rect x="183" y="156" width="92" height="42" rx="5" fill="#d4f3ec" stroke="none"/>
+    <text x="229" y="184" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">4</text>
+    <rect x="284" y="156" width="92" height="42" rx="5" fill="#d4f3ec" stroke="none"/>
+    <text x="330" y="184" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">6</text>
+    <rect x="385" y="156" width="92" height="42" rx="5" fill="#faecdc" stroke="none"/>
+    <text x="431" y="184" font-size="17" fill="#9f4b0d" text-anchor="middle" font-weight="bold">Missing</text>
+    <rect x="486" y="156" width="92" height="42" rx="5" fill="#d4f3ec" stroke="none"/>
+    <text x="532" y="184" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">10</text>
+    <path d="M178 144H582" fill="none" stroke="#48647a" stroke-width="1.5"/>
+    <rect x="605" y="28" width="173" height="179" rx="9" fill="#143752" stroke="none"/>
+    <text x="691" y="60" font-size="18" fill="#ffffff" text-anchor="middle">Request</text>
+    <text x="691" y="86" font-size="18" fill="#ffffff" text-anchor="middle" font-weight="bold">3, 2, 0</text>
+    <text x="691" y="126" font-size="18" fill="#ffffff" text-anchor="middle">Values</text>
+    <text x="691" y="151" font-size="18" fill="#ffffff" text-anchor="middle" font-weight="bold">10, 4</text>
+    <text x="691" y="188" font-size="18" fill="#ffffff" text-anchor="middle">Cell 2 excluded</text>
+  </g>
+</svg>

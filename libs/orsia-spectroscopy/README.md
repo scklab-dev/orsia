@@ -1,16 +1,52 @@
 # Orsia Spectroscopy
 
-Construct and use molecular reference data in memory. Evaluate isolated HITRAN line cross sections and MT_CKD water continuum coefficients at explicit states. This package does not acquire data or depend on [Data](../orsia-data/README.md). Keep a native file and its acquisition receipt when available.
+Calculate absorption cross sections at the pressure and temperature of each atmospheric layer. Use [line data](#evaluate-hitran-line-cross-sections) for individual molecular transitions. For water vapour, you can also calculate the [MT_CKD continuum](#evaluate-the-mt_ckd-43-water-continuum). Pass the results to [Orsia Radiative](../orsia-radiative/README.md#prepare-optical-depths-and-irradiance) to compute optical depths.
 
-Import `evaluate_line_cross_sections` and its reference type `LineSpectroscopy` from `orsia_spectroscopy`.
+## How much of the line catalogue do you need?
 
-For local files, install `orsia-data[spectroscopy]` and import the readers from `orsia_data.products.spectroscopy`. Import component reference types such as `SpectralLineTable` and `PartitionFunctionTable` from `orsia_spectroscopy.references`. Import `LayerCrossSections`, the result type of `read_cross_section_table`, from `orsia_spectroscopy.cross_sections`.
+A line centred outside the calculation grid can still contribute through its wings. Include enough catalogue coverage on both sides for the wing cutoff and the largest possible pressure shift.
 
-- To select transitions by isotope and interval, open a local file with `open_hitran`. Import `LineRequest` from `orsia_data.sources.spectroscopy`. Supply `declared` as a `LineRequest` with molecule and local isotope IDs and inclusive centre coverage in cm⁻¹. The `spectral_lines` method takes a `LineRequest` within that coverage and returns a `SpectralLineTable`. A different isotope or insufficient coverage raises `MissingCapability`.
-- Use `read_hitran_lines` for a file with explicitly declared molecule-local identity and inclusive centre coverage in cm⁻¹. The reader does not infer coverage from the records. Use `require_matching_records=True` to reject any record outside the declared isotope or interval. An empty subset retains the declared coverage. The application owns the receipt, edition and decision to trust the declared selection. See the [offline HITRAN import example](../../notebooks/support/README.md).
-- `read_partition_function_table` reads a table already on disk. To obtain values from local HAPI tables, install `orsia-data[tips]` and call `sample_tips` from `orsia_data.products.spectroscopy` with the packaged TIPS version and the temperatures. The result contains the sampled partition function and the isotopologue mass.
-- Build a `LineSpectroscopy` reference from disjoint line tables, a partition table and the mass of the same isotope. Each line table holds seven aligned, read-only `float64` vectors. For retained v1 line-only archives, use the [repository replay example](../../notebooks/support/README.md).
-- `read_aer_lines` reads AER/LNFL line lists. `read_cross_section_table` reads normalized layer cross sections and materializes the file's arrays in the `float32` or `float64` dtype of the supplied height interfaces. `read_mt_ckd_water_continuum` reads classic-NetCDF AER MT_CKD water references with SciPy.
+![The example samples 999.5 to 1000.5 inverse centimetres. With a cutoff of 0.5 and no shift, line centres from 999 to 1001 must be covered.](line-coverage.svg)
+
+**Example: compare the same line at two pressures.** Use a synthetic CO₂ line at 1000 cm⁻¹, no pressure shift and a Lorentz profile. The layers have the same temperature. Only the pressure changes. These illustrative line and partition values require no data file.
+
+```python
+import numpy as np
+from orsia_foundations import GasSpecies, SpectralCoordinate, SpectralGrid
+from orsia_spectroscopy import LineSpectroscopy, evaluate_line_cross_sections
+from orsia_spectroscopy.references import PartitionFunctionTable, SpectralLineTable
+
+
+def vector(*values):
+    return np.array(values, dtype=np.float64)
+
+
+lines = SpectralLineTable(
+    molecule_id=2, isotopologue_id=1, coverage_cm1=(999.0, 1001.0),
+    centre_cm1=vector(1000), strength_ref_cm_per_molecule=vector(2e-24),
+    lower_energy_cm1=vector(120), air_hwhm_ref_cm1=vector(0.08),
+    self_hwhm_ref_cm1=vector(0.16), temperature_exponent=vector(0.75),
+    pressure_shift_ref_cm1=vector(0),
+)
+partition = PartitionFunctionTable(2, 1, vector(250, 310), vector(4, 10))
+reference = LineSpectroscopy(GasSpecies("CO2"), (lines,), partition, 7.3e-26)  # kg
+points = np.linspace(999.5, 1000.5, 101, dtype=np.float64)
+grid = SpectralGrid(SpectralCoordinate.WAVENUMBER_CM1, points)
+sigma = evaluate_line_cross_sections(
+    reference, grid, pressure_pa=vector(101325, 50662.5), temperature_k=vector(296, 296),
+    profile="lorentz", wing_cutoff_cm1=0.5, max_abs_pressure_shift_ref_cm1=0.0,
+)
+print(sigma.shape)  # (2, 101)
+print(sigma[:, 50])  # about [7.96e-28, 1.59e-27] m²/molecule
+```
+
+At half the pressure the Lorentz half-width falls from 0.08 to 0.04 cm⁻¹. The line centre cross section doubles. This comparison concerns the peak at one wavenumber. To predict absorption, multiply each layer’s cross sections by its [gas amount in molecules/m²](../orsia-atmosphere/README.md).
+
+## Use a local reference
+
+Install `orsia-data[spectroscopy]`. [Select transitions](../orsia-data/README.md#spectral-lines-and-water-continuum) with `open_hitran` from `orsia_data.products.spectroscopy`. Declare the molecule, local isotopologue and verified interval of line centres. An empty selection within that interval is possible. A request outside the interval raises `MissingCapability`.
+
+Combine disjoint line tables, a partition function and a molecular mass in kg for the same isotopologue. Use `read_partition_function_table` for a file or `sample_tips` with `orsia-data[tips]` for local HAPI tables. For a fixed layer table, use `read_cross_section_table` and check its [layer and grid alignment](../orsia-radiative/README.md#prepare-optics-before-transfer).
 
 ## Evaluate HITRAN line cross sections
 
@@ -22,16 +58,18 @@ The default `profile="voigt"` combines Doppler and pressure broadening. Use `"do
 
 The evaluator sums only contributions at or within `wing_cutoff_cm1` of each shifted centre, without renormalizing. Pad each sampled grid segment (`grid.intervals`) on both sides by `wing_cutoff_cm1 + max_abs_pressure_shift_ref_cm1 * max(pressure_pa) / 101325`. Independent physical grid coverage does not change this point-evaluation safeguard. Each padded interval, limited to nonnegative line-centre wavenumbers, must fit within a declared line database interval. `max_abs_pressure_shift_ref_cm1` must bound shifts at 101325 Pa for the source, including potentially contributing transitions outside the loaded interval. The evaluator checks the bound against loaded transitions. It rejects incomplete coverage and returns zero at covered points with no contributing transitions.
 
-The default `line_convention="truncated"` preserves the selected profile inside the window. When pairing H₂O lines with MT_CKD, select `line_convention="mt_ckd_local"` with `wing_cutoff_cm1=25.0` and a Voigt or Lorentz profile. Following the [HITRANonline MT_CKD convention](https://hitran.org/mtckd/), the local profile is `profile(offset) - gamma / (pi * (25**2 + gamma**2))` for `abs(offset) <= 25 cm⁻¹`, and zero outside. The offset is from the pressure-shifted centre and `gamma` is the layer Lorentz half-width in cm⁻¹. With a Lorentz profile, the evaluator factors the difference to preserve a nonnegative result inside the window and exact zeros at its endpoints. The continuum includes the subtracted pedestal. Apply the continuum separately and only once for the whole H₂O species, regardless of the number of isotopologues.
+Use `line_convention="truncated"` (the default) for isolated lines alone. To combine H₂O lines with MT_CKD, choose `line_convention="mt_ckd_local"`, `wing_cutoff_cm1=25.0` and a Voigt or Lorentz profile. The [local line convention](https://hitran.org/mtckd/) removes the part of each line already represented in the continuum. Add that continuum once for the whole H₂O species, even if you have several isotopologues.
 
 The evaluator samples isolated lines at grid points, without bin averaging. This approximation excludes line mixing, speed-dependent profiles, and broadening by foreign gases other than air. Use a grid that resolves the populated profiles for the intended calculation.
 
 ## Evaluate the MT_CKD 4.3 water continuum
 
-Use `read_mt_ckd_water_continuum` from `orsia_data.products.spectroscopy` to load the native AER reference as a `WaterContinuumReference` with a caller-declared temperature range. For interval selection, call `open_mt_ckd` with the same temperature range. Its `water_continuum` method returns a `WaterContinuumReference`. The `wavenumbers_cm1` axis includes the extra knots required by `orsia_spectroscopy.continuum.continuum_window`. The application verifies and records the reference edition.
+Use `read_mt_ckd_water_continuum` from `orsia_data.products.spectroscopy` to load the native AER reference as a `WaterContinuumReference` with a temperature range you specify. For interval selection, call `open_mt_ckd` with the same temperature range. Its `water_continuum` method returns a `WaterContinuumReference`. The `wavenumbers_cm1` axis includes the extra knots required by `orsia_spectroscopy.continuum.continuum_window`. The application verifies and records the reference edition.
 
 Pass the reference, a positive vacuum wavenumber `SpectralGrid` in cm⁻¹, and a `(layer,)` vector of supported temperatures in K to `evaluate_mt_ckd_water_continuum` from `orsia_spectroscopy`. It returns `(self_coefficients, foreign_coefficients)`, each in `(layer, spectral_point)` order and m⁵ per molecule squared. The foreign coefficients use the standard `for_absco_ref` table. The aerosol-influenced closure table is excluded.
 
-At each native wavenumber `nu`, the [AER 4.3 model](https://raw.githubusercontent.com/AER-RC/MT_CKD_H2O/4.3/src/mt_ckd_h2o_module.f90) multiplies the self reference value by `(T_ref / T)**self_texp`. It leaves the foreign reference value unchanged in this step. It multiplies both by the radiation factor `R`: for `x = 1.4387752 * nu / T`, use `R = nu*x/2` at `x <= 0.01`, `R = nu*tanh(x/2)` at `0.01 < x <= 10`, and `R = nu` at `x > 10`. The evaluator divides by the reference partner density `P_ref/(k_B*T_ref)` in molecules per m³ and multiplies by `1e-4` to convert cm² to m². It applies the four-knot AER XINT polynomial to those scaled values using one sparse operator for both continua and all layers. Each row contains the four signed weights for one output point. Each output point must lie between the second and penultimate native knots inclusively. For the native 4.3 table and positive query wavenumbers, this gives an upper limit of 19,990 cm⁻¹ and allows negative reference knots as padding. The evaluator rejects extrapolation and negative or nonfinite interpolated values.
+Supply temperatures within the reference range. Wavenumber interpolation needs one extra knot on each side: every point must fall between the second and penultimate native knots, inclusively. For the native 4.3 table this limits positive queries to 19,990 cm⁻¹. The calculation rejects extrapolation and negative or nonfinite interpolated values.
 
 The output coefficients contain no local pressure or humidity factors. Use the corresponding layer integrals of squared water density and of water times dry-air density to obtain optical depth. See [Atmosphere](../orsia-atmosphere/README.md#when-you-know-the-boundary-altitudes) and [Radiative](../orsia-radiative/README.md) for those steps.
+
+[Run the examples from source](../../DEVELOPMENT.md#environment) · [Orsia libraries](../../README.md#libraries)

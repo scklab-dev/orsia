@@ -2,7 +2,7 @@
 
 ## Public revision
 
-Orsia Next replaces the [nine-library workspace](https://github.com/scklab-dev/orsia/tree/2e343b8c30d8cb8ecdadfa05f4d7703af0a86e5b) on the same public branch. The [upgrade notes](README.md#upgrading-from-the-nine-library-workspace) describe the main import changes. Use the Git revision to identify the source because several package versions are unchanged.
+Orsia Next replaces the [nine-library workspace](https://github.com/scklab-dev/orsia/tree/2e343b8c30d8cb8ecdadfa05f4d7703af0a86e5b) on the same public branch. Several packages retain version `0.1.0` despite API changes. Identify the source by Git revision and use a separate environment for each checkout.
 
 ## Contents
 

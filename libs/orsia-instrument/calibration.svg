@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="254" viewBox="0 0 800 254" role="img" aria-labelledby="title desc">
+  <title id="title">Calibration preserves missing reads</title>
+  <desc id="desc">Subtract 10 DN and multiply by 2 electrons per DN. Divide by 10000 electrons per radiance unit. The missing read stays in position 1, distinct from the valid zero in position 2.</desc>
+  <rect width="800" height="254" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <text x="61" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Read</text>
+    <text x="202" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Detector</text>
+    <text x="436" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Signal</text>
+    <text x="676" y="32" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Radiance</text>
+    <text x="202" y="56" font-size="16" fill="#48647a" text-anchor="middle">DN</text>
+    <text x="436" y="56" font-size="16" fill="#48647a" text-anchor="middle">electrons</text>
+    <text x="676" y="56" font-size="16" fill="#48647a" text-anchor="middle">W m⁻² sr⁻¹ nm⁻¹</text>
+    <text x="61" y="102" font-size="19" fill="#48647a" text-anchor="middle" font-weight="bold">0</text>
+    <rect x="110" y="72" width="184" height="45" rx="7" fill="#ffffff" stroke="none"/>
+    <text x="202" y="101" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">110</text>
+    <rect x="344" y="72" width="184" height="45" rx="7" fill="#ffffff" stroke="none"/>
+    <text x="436" y="101" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">200</text>
+    <rect x="584" y="72" width="184" height="45" rx="7" fill="#d4f3ec" stroke="none"/>
+    <text x="676" y="101" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">0.02</text>
+    <path d="M301 94h35m-9 -7 9 7 -9 7" fill="none" stroke="#48647a" stroke-width="2.4"/>
+    <path d="M536 94h38m-9 -7 9 7 -9 7" fill="none" stroke="#48647a" stroke-width="2.4"/>
+    <text x="61" y="162" font-size="19" fill="#48647a" text-anchor="middle" font-weight="bold">1</text>
+    <rect x="110" y="132" width="184" height="45" rx="7" fill="#f9ebdc" stroke="none"/>
+    <text x="202" y="161" font-size="19" fill="#9f4b0d" text-anchor="middle" font-weight="bold">Missing</text>
+    <rect x="344" y="132" width="184" height="45" rx="7" fill="#f9ebdc" stroke="none"/>
+    <text x="436" y="161" font-size="19" fill="#9f4b0d" text-anchor="middle" font-weight="bold">Unknown</text>
+    <rect x="584" y="132" width="184" height="45" rx="7" fill="#f9ebdc" stroke="none"/>
+    <text x="676" y="161" font-size="19" fill="#9f4b0d" text-anchor="middle" font-weight="bold">Unavailable</text>
+    <path d="M301 154h35M536 154h38" fill="none" stroke="#9f4b0d" stroke-width="1.7" stroke-dasharray="4 5"/>
+    <text x="61" y="222" font-size="19" fill="#48647a" text-anchor="middle" font-weight="bold">2</text>
+    <rect x="110" y="192" width="184" height="45" rx="7" fill="#ffffff" stroke="none"/>
+    <text x="202" y="221" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">10</text>
+    <rect x="344" y="192" width="184" height="45" rx="7" fill="#ffffff" stroke="none"/>
+    <text x="436" y="221" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">0</text>
+    <rect x="584" y="192" width="184" height="45" rx="7" fill="#d4f3ec" stroke="none"/>
+    <text x="676" y="221" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">0</text>
+    <path d="M301 214h35m-9 -7 9 7 -9 7" fill="none" stroke="#48647a" stroke-width="2.4"/>
+    <path d="M536 214h38m-9 -7 9 7 -9 7" fill="none" stroke="#48647a" stroke-width="2.4"/>
+  </g>
+</svg>

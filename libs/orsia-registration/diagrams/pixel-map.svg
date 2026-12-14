@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="251" viewBox="0 0 800 251" role="img" aria-labelledby="title desc">
+  <title id="title">Map the reference position into the moving image</title>
+  <desc id="desc">The grids show the same pixel indices. Rows increase downwards, columns to the right. The reference point (10, 12) maps to (12, 9) in the moving image.</desc>
+  <rect width="800" height="251" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <text x="166" y="31" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Reference</text>
+    <text x="634" y="31" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Moving</text>
+    <rect x="56" y="64" width="220" height="140" rx="0" fill="#ffffff" stroke="#91aec4"/>
+    <path d="M76 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M96 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M116 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M136 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M156 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M176 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M196 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M216 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M236 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M256 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M56 84h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M56 104h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M56 124h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M56 144h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M56 164h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M56 184h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <text x="146" y="56" font-size="15" fill="#48647a" text-anchor="middle">9</text>
+    <text x="206" y="56" font-size="15" fill="#48647a" text-anchor="middle">12</text>
+    <text x="38" y="119" font-size="15" fill="#48647a" text-anchor="middle">10</text>
+    <text x="38" y="159" font-size="15" fill="#48647a" text-anchor="middle">12</text>
+    <circle cx="206" cy="114" r="8" fill="#006f6b"/>
+    <text x="166" y="232" font-size="19" fill="#006f6b" text-anchor="middle" font-weight="bold">(10, 12)</text>
+    <rect x="524" y="64" width="220" height="140" rx="0" fill="#ffffff" stroke="#91aec4"/>
+    <path d="M544 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M564 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M584 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M604 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M624 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M644 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M664 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M684 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M704 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M724 64v140" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M524 84h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M524 104h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M524 124h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M524 144h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M524 164h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <path d="M524 184h220" fill="none" stroke="#91aec4" stroke-width="0.9"/>
+    <text x="614" y="56" font-size="15" fill="#48647a" text-anchor="middle">9</text>
+    <text x="674" y="56" font-size="15" fill="#48647a" text-anchor="middle">12</text>
+    <text x="506" y="119" font-size="15" fill="#48647a" text-anchor="middle">10</text>
+    <text x="506" y="159" font-size="15" fill="#48647a" text-anchor="middle">12</text>
+    <circle cx="614" cy="154" r="8" fill="#006f6b"/>
+    <text x="634" y="232" font-size="19" fill="#006f6b" text-anchor="middle" font-weight="bold">(12, 9)</text>
+    <text x="400" y="96" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">+2 rows</text>
+    <text x="400" y="124" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">−3 columns</text>
+    <path d="M312 150h162m-9 -7 9 7 -9 7" fill="none" stroke="#48647a" stroke-width="2.4"/>
+    <text x="400" y="185" font-size="16" fill="#48647a" text-anchor="middle">(row, column)</text>
+  </g>
+</svg>

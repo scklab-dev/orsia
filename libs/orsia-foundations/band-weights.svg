@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="258" viewBox="0 0 800 258" role="img" aria-labelledby="title desc">
+  <title id="title">How the band weights change the depth of a dip</title>
+  <desc id="desc">The three segments in each bar follow the wavelength order on the left. The central sample receives one half of the total weight for a flat response and two thirds for a peaked response.</desc>
+  <rect width="800" height="258" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+    <text x="164" y="33" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Spectral radiance</text>
+    <text x="164" y="57" font-size="16" fill="#48647a" text-anchor="middle">W m⁻² sr⁻¹ nm⁻¹</text>
+    <path d="M58 90L164 168L270 90" fill="none" stroke="#28638b" stroke-width="3"/>
+    <circle cx="58" cy="90" r="6" fill="#006f6b"/>
+    <text x="58" y="78" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">0.04</text>
+    <path d="M58 100V192" fill="none" stroke="#91aec4" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <circle cx="164" cy="168" r="6" fill="#006f6b"/>
+    <text x="164" y="135" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">0.02</text>
+    <path d="M164 178V192" fill="none" stroke="#91aec4" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <circle cx="270" cy="90" r="6" fill="#006f6b"/>
+    <text x="270" y="78" font-size="17" fill="#143752" text-anchor="middle" font-weight="bold">0.04</text>
+    <path d="M270 100V192" fill="none" stroke="#91aec4" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <path d="M42 193H286" fill="none" stroke="#48647a" stroke-width="1.5"/>
+    <text x="58" y="214" font-size="17" fill="#143752" text-anchor="middle">1649</text>
+    <text x="164" y="214" font-size="17" fill="#143752" text-anchor="middle">1650</text>
+    <text x="270" y="214" font-size="17" fill="#143752" text-anchor="middle">1651</text>
+    <text x="164" y="240" font-size="16" fill="#48647a" text-anchor="middle">Vacuum wavelength (nm)</text>
+    <path d="M318 24V233" fill="none" stroke="#91aec4" stroke-width="1"/>
+    <text x="556" y="33" font-size="19" fill="#143752" text-anchor="middle" font-weight="bold">Weight of each sample</text>
+    <text x="556" y="70" font-size="17" fill="#143752" text-anchor="middle">Flat response</text>
+    <rect x="340" y="80" width="432" height="40" rx="4" fill="#dcecf9" stroke="#91aec4"/>
+    <rect x="448" y="80" width="216" height="40" rx="0" fill="#006f6b" stroke="none"/>
+    <text x="394.0" y="106" font-size="18" fill="#143752" text-anchor="middle" font-weight="bold">1/4</text>
+    <text x="556" y="106" font-size="18" fill="#ffffff" text-anchor="middle" font-weight="bold">1/2</text>
+    <text x="718.0" y="106" font-size="18" fill="#143752" text-anchor="middle" font-weight="bold">1/4</text>
+    <text x="556" y="164" font-size="17" fill="#143752" text-anchor="middle">Peaked response</text>
+    <rect x="340" y="174" width="432" height="40" rx="4" fill="#dcecf9" stroke="#91aec4"/>
+    <rect x="412" y="174" width="288" height="40" rx="0" fill="#006f6b" stroke="none"/>
+    <text x="376.0" y="200" font-size="18" fill="#143752" text-anchor="middle" font-weight="bold">1/6</text>
+    <text x="556" y="200" font-size="18" fill="#ffffff" text-anchor="middle" font-weight="bold">2/3</text>
+    <text x="736.0" y="200" font-size="18" fill="#143752" text-anchor="middle" font-weight="bold">1/6</text>
+  </g>
+</svg>

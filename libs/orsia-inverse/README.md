@@ -1,16 +1,76 @@
 # Orsia Inverse
 
-`orsia_inverse.information.local_information` computes the information provided by a set of measurements at a reference state, without needing observed values. Supply the Jacobian in physical units, a covariance aligned with its rows, and one `StateParameter` per column. Each parameter declares the unit and scale of a physical change.
+Before collecting data, check which parameter changes a proposed instrument can distinguish. Once you have measurements, use the same sensitivities and noise model to estimate the parameters. Start with [selected reads or pixels](../orsia-observations/README.md#band-placement-resampling-and-selection) and keep their order in every prediction and on both axes of the covariance.
 
-The result reports the data precision before truncation, the singular values of the whitened and scaled Jacobian, and the rank and directions above the supplied threshold. The directions are in scaled state coordinates. Multiply each component by its parameter scale to express a perturbation in physical coordinates. If no rows are supplied or the covariance cannot be whitened, the function returns a reason instead of a rank. The precision and directions quantify information about the reference state under the supplied covariance, not mission accuracy.
+## Can two bands separate reflection from absorption?
 
-`orsia_inverse.fit.fit_state` adjusts the state with fixed covariance, optional bounds and a quadratic prior. The predictor supplies the values and their physical-state Jacobian on the same measurement rows throughout the fit. SciPy's trust-region reflective solver (`least_squares`, `method="trf"`) controls the steps and can move the starting point slightly inside a bound. If the predictor returns `None`, the fit stops with `initial_unpredictable` at the first evaluation or `trial_unpredictable` at a later evaluation. The budget counts predictor calls, including the failed call.
+Consider a synthetic spectrum with a flat surface reflectance `r` and an absorption depth `t`. Divide each radiance by the known radiance for a perfectly reflecting surface without absorption. In this example, the continuum gives `r` and the absorption band gives `r * exp(-t)`. Both measurements and parameters are dimensionless.
 
-For a full-rank interior solution, `gauss_newton_covariance` is the inverse local curvature including the prior, and `observation_gain` describes the response to a perturbation of the measurements. The contribution of measurement noise is `G C Gᵀ`, which can differ from the inverse curvature. These are local diagnostics, not a guarantee of accuracy near the limits of the predictor domain.
+![The absorption band alone permits different reflectances and depths. The continuum fixes reflectance at 0.4. The absorption measurement of 0.2 then implies a transmission of 0.5.](two-bands.svg)
+
+**Example: compare one band with two.** `predict` returns the two values and their Jacobian. Each row describes one band. The columns give derivatives with respect to reflectance and depth, in that order. Both bands have independent errors with a standard deviation of 0.01. The scales 0.1 and 1 define the size of the changes to compare.
+
+```python
+import numpy as np
+from orsia_foundations.covariance import Covariance
+from orsia_inverse.information import local_information
+from orsia_inverse.model import StateParameter
+
+
+def predict(state):
+    r, t = state
+    transmission = np.exp(-t)
+    values = np.array([r, r * transmission], dtype=np.float64)
+    jacobian = np.array([[1, 0], [transmission, -r * transmission]], dtype=np.float64)
+    return values, jacobian
+
+
+parameters = (StateParameter("1", 0.1, lower=0, upper=1), StateParameter("1", 1, lower=0))
+initial = np.array([0.3, 0.5], dtype=np.float64)
+_, jacobian = predict(initial)
+for rows in (jacobian[1:], jacobian):
+    noise = Covariance.from_variances(np.full(len(rows), 0.01**2, dtype=np.float64))
+    info = local_information(rows, noise, parameters, min_correlation_eigenvalue_ratio=0)
+    if isinstance(info, str):
+        raise ValueError(info)
+    print(info.rank)  # 1 with absorption alone, 2 with both bands
+```
+
+With one band, a brighter surface can compensate for stronger absorption. Adding the continuum gives a second independent constraint at the reference state. Rank counts singular values above both rank thresholds after scaling by the parameter scales and whitening with the noise covariance. Inspect `singular_values` as well: a weak direction can count towards rank. Multiply the components of each column of `retained_directions` by the parameter scales to recover physical changes.
+
+`local_information` needs no observed values. Empty rows or a covariance that cannot be whitened give a reason instead of a rank. The calculation ignores bounds and describes local sensitivity under the assumed noise model.
+
+## Retrieve reflectance and depth
+
+**Example: fit the two measurements.** Continue with the predictor, initial state and parameters above. Give `fit_state` the actual covariance for the selected measurements. Here both measurements have the same noise as in the design calculation.
+
+```python
+from orsia_inverse.fit import FitRejection, fit_state
+
+observed = np.array([0.4, 0.2], dtype=np.float64)
+covariance = Covariance.from_variances(np.full(2, 0.01**2, dtype=np.float64))
+fit = fit_state(
+    observed, predict, covariance, parameters, initial,
+    state_step_tolerance=1e-10, cost_change_tolerance=1e-10, gradient_tolerance=1e-10,
+    max_evaluations=100, min_correlation_eigenvalue_ratio=0,
+)
+if isinstance(fit, FitRejection):
+    raise RuntimeError(fit.reason)
+print(fit.state.round(4))  # [0.4    0.6931]
+np.testing.assert_allclose(fit.state, [0.4, np.log(2)])
+```
+
+The observed transmission is `0.2 / 0.4 = 0.5`, so the depth is `-log(0.5)`. In a noisy fit, inspect `residual` (prediction minus observation), `active_bounds` and `reason` before interpreting the state.
+
+`fit_state` starts at `initial` and adjusts the scaled parameters within their bounds to minimize the squared whitened residuals and any quadratic prior penalty. Keep the covariance and measurement rows fixed. The fit checks the step, cost change and gradient against the supplied tolerances. The evaluation budget includes failed predictions. If values or derivatives are unavailable, return `None` from the predictor. The fit stops with `initial_unpredictable` or `trial_unpredictable`.
+
+For a full-rank interior solution, `gauss_newton_covariance` is the inverse local curvature including the prior. The `observation_gain` matrix `G` describes how the fitted state responds to a small change in measurements with covariance `C`. The contribution of measurement noise is `G C Gᵀ`, which can differ from the inverse curvature. These are local diagnostics, not a guarantee of accuracy near the limits of the predictor domain.
 
 ## Fit local and shared parameters
 
-`orsia_inverse.blocks.fit_blocks` fits a `BlockProblem` with one `MeasurementBlock` per group of observations. Each predictor receives the physical coordinates selected by `state_columns`, in that order. Reuse an index to share a coordinate across blocks. Each block retains a snapshot of its observations and uses the same fixed covariance to whiten the residual and Jacobian at every evaluation. The fit assumes zero cross-covariance between blocks. It assembles the scaled derivatives and optional prior rows in a sparse Jacobian and calls `solve_sparse`.
+Use `orsia_inverse.blocks.fit_blocks` when several groups share a parameter. For example, give two surface points separate reflectances and a common atmospheric depth. Order the state as `(r_a, r_b, t)` and use `state_columns=(0, 2)` and `(1, 2)` so each predictor receives its own `(r, t)` pair.
+
+Create a `BlockProblem` with one `MeasurementBlock` per group. Each block needs its own fixed covariance. Use separate blocks only when the measurement errors have zero cross-covariance between groups. If groups share noisy inputs, model the joint covariance instead.
 
 `fit_blocks` returns a `BlockFitSolution` or a `BlockFitRejection`. Both report `stop_reason` and `evaluations`. The evaluation budget counts joint evaluations, including a failed attempt. Only a solution provides `state` in physical units, `cost` and `active_bounds`.
 
@@ -18,12 +78,12 @@ On rejection, `failed_block_id` identifies the block whose whitening or predicti
 
 By default, predictors run sequentially. With a caller-owned thread executor, predictors must support concurrent calls. `max_in_flight` limits the number of submitted blocks awaiting assembly. The fit assembles results and reports failures in block order.
 
-`orsia_inverse.fit.solve_sparse` minimizes a prepared sum of squares. Supply a callback that returns the residual vector and its CSR Jacobian together, plus the initial state and bounds in the same solver coordinates. The caller establishes the scaling and the residual construction, including any whitening and prior terms. The solver uses trust-region reflective steps with LSMR, except for a single coordinate, which uses an exact one-column solve. The result reports the converged state, cost, active bounds and stopping criterion, or a rejection without a state. The sparse solve does not compute rank or uncertainty diagnostics.
-
 ## Consolidate correlated estimates
 
-Use `orsia_inverse.consolidation.consolidate_estimates` when each local estimate directly measures one state coordinate. A single `MeasurementBlock` with N estimates and N coordinates reserves N² Jacobian entries, even for an identity predictor. Consolidation instead applies the supplied `Covariance` to vectors. Use a sparse factor or a projected covariance to avoid a dense covariance allocation.
+Use `orsia_inverse.consolidation.consolidate_estimates` when each local estimate measures one state coordinate directly and you want to penalize differences between coordinates. Include correlations from shared measurements. A sparse factor or [projected covariance](../orsia-foundations/README.md#covariance-and-signed-bias) can represent those correlations.
 
-Supply the finite vector `estimates` (`y`), its centered covariance `C` and a CSR `penalty` matrix `R` with one column per estimate in the same order. The application selects valid cells, transforms the estimates and covariance to the same coordinates and scales each penalty row to give a dimensionless residual. The fit has no bounds. It minimizes half the sum of the squared correction in the covariance metric and `||R x||²`. If `C` is singular, the correction must lie in its range.
+Supply the finite vector `estimates` (`y`), its centered covariance `C` and a CSR `penalty` matrix `R` with one column per estimate in the same order. Select valid cells, express estimates and covariance in the same coordinates and scale each penalty row to give a dimensionless residual. The fit has no bounds. It minimizes half the sum of the squared correction in the covariance metric and `||R x||²`. If `C` is singular, the correction must lie in its range.
 
-The solver starts conjugate gradients at zero and solves `(I + R C Rᵀ) z = R y` on the penalty rows. With `g = Rᵀ z`, it computes `state = y - C g`, `data_cost = gᵀ C g / 2` and `penalty_cost = ||R state||² / 2`. The result reports the iteration count and `relative_residual = ||R state - z|| / ||R y||`. When `R y` is zero, the state stays at `y` and the relative residual is zero. The solver allows up to `max_iterations` steps (default 1000). If the recomputed relative residual exceeds `relative_tolerance` (default `1e-10`), it raises `numpy.linalg.LinAlgError` without returning a solution.
+Inspect `state` in the input order and units. Compare `data_cost`, the cost of changing the estimates, with `penalty_cost`, the cost of the remaining differences. If the estimates already satisfy all penalty rows, they stay unchanged. Check `iterations` and `relative_residual` for convergence. If the result fails the `relative_tolerance` check (default `1e-10`) within `max_iterations` (default 1000), the function raises `numpy.linalg.LinAlgError` without returning a solution.
+
+[Run the examples from source](../../DEVELOPMENT.md#environment) · [Orsia libraries](../../README.md#libraries)
