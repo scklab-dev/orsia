@@ -1,4 +1,4 @@
-"""Represent detector counts and calibrated values on the complete native read axis."""
+"""Represent raw pixel values and calibrated values for all scheduled reads."""
 
 from dataclasses import dataclass, field
 from enum import IntEnum, IntFlag
@@ -55,10 +55,10 @@ class MeasurementStatus(IntEnum):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class DetectorReads:
-    """Native uint32 counts and flags, with a mask that distinguishes absence from zero.
+    """Raw pixel values in digital numbers (DN) and flags, both stored as uint32.
 
     Arrays retain read-only snapshots, aligned with the full `timing` schedule.
-    A count at a position where `received` is false is not a measurement.
+    Where `received` is false, `dn` holds a placeholder. A received zero is a measurement.
     """
 
     timing: ReadSchedule

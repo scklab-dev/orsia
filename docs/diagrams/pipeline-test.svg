@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="296" viewBox="0 0 880 296" role="img" aria-label="Testing and reusing a retrieval pipeline" aria-describedby="desc">
-  <desc id="desc">For a test scene, simulate detector counts and run the pipeline. Subtract the known surface reflectance and optical depth from their respective estimates to find the retrieval errors. For real observations, run the same pipeline on decoded counts to estimate both quantities.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="632" viewBox="0 0 880 632" role="img" aria-label="Process measurements and test end-to-end instrument performance with the same pipeline" aria-describedby="desc">
+  <desc id="desc">Calculate the radiance reaching the instrument from a known scene. Simulate the noisy raw pixel values the instrument would record. Calibrate recorded or simulated raw pixel values to obtain radiance. Level 1 radiance images skip calibration. Fit a model to selected reads or image pixels to estimate surface and atmospheric properties and their uncertainty. In simulations, subtract the known scene values from the estimates and check the retrieval errors against mission requirements.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M0 0 10 5 0 10Z" fill="#426581"/>
@@ -9,64 +9,77 @@
     </marker>
   </defs>
   <style>
-    text { font-family: Arial, sans-serif; font-size: 17px; text-anchor: middle; fill: #344f66 }
-    .label { font-size: 19px; font-weight: bold; fill: #122f49 }
-    .node { fill: white; stroke: #c1d4e1; stroke-width: 1.5 }
+    text { font-family: Arial, sans-serif; font-size: 18px; fill: #344f66 }
+    .label { font-size: 20px; font-weight: bold; fill: #122f49 }
+    .design { fill: #00675f }
+    .input { fill: white; stroke: #b6cede; stroke-width: 1.5 }
+    .simulation { fill: #def4ef; stroke: #6ab4ab; stroke-width: 1.5 }
     .flow { fill: none; stroke: #426581; stroke-width: 2.5; marker-end: url(#arrow) }
-    .step { fill: #ebf7ff; font-size: 18px }
+    .comparison { stroke: #00766f; marker-end: url(#reference) }
   </style>
-  <rect width="880" height="296" rx="12" fill="#f2f7fa"/>
+  <rect width="880" height="632" rx="12" fill="#f2f7fa"/>
 
-  <path d="M88 56V36Q88 26 98 26H236 M614 26H752Q762 26 762 36V52" fill="none" stroke="#00766f" stroke-width="2.5" marker-end="url(#reference)"/>
-  <text x="425" y="32" style="font-weight:bold;fill:#00655f">Known reflectance and optical depth</text>
-
-  <rect class="node" x="18" y="56" width="140" height="100" rx="10"/>
-  <g transform="translate(55 69)">
-    <rect width="66" height="46" rx="5" fill="#d5eafa"/>
-    <circle cx="49" cy="13" r="8" fill="#f1a735"/>
-    <path d="M0 26L17 13 40 33 66 23V46H0Z" fill="#69bdb1"/>
-    <path d="M0 40Q29 19 66 38V46H0Z" fill="#00766f"/>
+  <text class="label" x="20" y="33">Process existing measurements</text>
+  <rect class="input" x="18" y="48" width="242" height="90" rx="10"/>
+  <g transform="translate(32 70)" stroke="#235881" stroke-width="1.6">
+    <rect y="10" width="36" height="36" rx="3" fill="#d5eafa"/>
+    <rect x="5" y="5" width="36" height="36" rx="3" fill="#a3cee9"/>
+    <rect x="10" width="36" height="36" rx="3" fill="#3989bd"/>
+    <path d="M22 1V35M34 1V35M11 12H45M11 24H45" stroke="white"/>
   </g>
-  <text class="label" x="88" y="142">Test scene</text>
-  <path class="flow" d="M158 106H189"/>
-  <rect class="node" x="193" y="56" width="202" height="100" rx="10"/>
-  <text class="label" x="294" y="86">Simulated counts</text>
-  <text x="294" y="113">Model the optics</text>
-  <text x="294" y="135">and detector noise</text>
-  <path class="flow" d="M395 106H427"/>
+  <text class="label" x="92" y="87">Level 1 images</text>
+  <text x="92" y="113">In radiance units</text>
 
-  <rect class="node" x="18" y="178" width="140" height="100" rx="10"/>
-  <g transform="translate(88 211) rotate(-35)" stroke="#235881" stroke-width="2" stroke-linejoin="round">
+  <rect class="input" x="276" y="48" width="242" height="90" rx="10"/>
+  <g transform="translate(310 93) rotate(-35)" stroke="#235881" stroke-width="2" stroke-linejoin="round">
     <path d="M-24 0H24"/>
     <path d="M-26 -7H-12V7H-26Z M12 -7H26V7H12Z" fill="#3989bd"/>
     <path d="M-19 -6V6M19 -6V6M-25 0H-13M13 0H25" stroke="#fff" stroke-width="1"/>
     <rect x="-7" y="-11" width="14" height="21" rx="2" fill="#d5eafa"/>
     <path d="M-4 10V14H4V10" fill="#235881"/>
   </g>
-  <path d="M56 243Q88 230 120 243" fill="none" stroke="#3989bd" stroke-width="2.5"/>
-  <text class="label" x="88" y="264">Instrument</text>
-  <path class="flow" d="M158 228H189"/>
-  <rect class="node" x="193" y="178" width="202" height="100" rx="10"/>
-  <text class="label" x="294" y="208">Decoded counts</text>
-  <text x="294" y="235">Use the recorded</text>
-  <text x="294" y="257">detector data</text>
-  <path class="flow" d="M395 228H427"/>
+  <text class="label" x="342" y="87">Raw pixel values</text>
+  <text x="342" y="113">In digital numbers</text>
 
-  <rect x="431" y="56" width="195" height="222" rx="12" fill="#143853"/>
-  <text x="528.5" y="106" style="font-size:22px;font-weight:bold;fill:white">Same pipeline</text>
-  <path d="M453 126H604" stroke="#63839b" stroke-width="1.5"/>
-  <text class="step" x="528.5" y="159">Calibrate counts</text>
-  <text class="step" x="528.5" y="195">Select valid reads</text>
-  <text class="step" x="528.5" y="231">Fit your model</text>
+  <text class="label design" x="536" y="33">Test a proposed instrument</text>
+  <rect class="simulation" x="534" y="48" width="300" height="90" rx="10"/>
+  <g transform="translate(548 74)">
+    <rect width="46" height="38" rx="4" fill="#bbdff2"/>
+    <circle cx="34" cy="10" r="6" fill="#e7921b"/>
+    <path d="M0 22L12 11 28 27 46 19V38H0Z" fill="#69bdb1"/>
+    <path d="M0 33Q20 16 46 32V38H0Z" fill="#00766f"/>
+  </g>
+  <text class="label design" x="608" y="87">Known scene</text>
+  <text x="608" y="113">Surface and atmosphere</text>
 
-  <path class="flow" d="M626 106H658"/>
-  <rect x="662" y="56" width="200" height="100" rx="10" fill="#def4ef" stroke="#6ab4ab" stroke-width="1.5"/>
-  <text class="label" x="762" y="86">Retrieval errors</text>
-  <text x="762" y="113">Estimated values</text>
-  <text x="762" y="135">minus known values</text>
-  <path class="flow" d="M626 228H658"/>
-  <rect class="node" x="662" y="178" width="200" height="100" rx="10"/>
-  <text class="label" x="762" y="208">Estimates</text>
-  <text x="762" y="235">Surface reflectance</text>
-  <text x="762" y="257">and optical depth</text>
+  <path class="flow" d="M684 139V162"/>
+  <rect class="simulation" x="534" y="165" width="300" height="111" rx="10"/>
+  <text class="label design" x="550" y="192">Instrument simulation</text>
+  <text x="550" y="217">Calculate the radiance reaching</text>
+  <text x="550" y="240">the instrument, then simulate</text>
+  <text x="550" y="263">noisy raw pixel values.</text>
+
+  <path class="flow" d="M397 139V300"/>
+  <path class="flow" d="M684 277V300"/>
+  <rect x="276" y="303" width="558" height="52" rx="10" fill="#d5eafa"/>
+  <text class="label" x="296" y="336">Calibration</text>
+  <text x="443" y="336">Convert raw pixel values to radiance.</text>
+
+  <path class="flow" d="M139 139V379"/>
+  <path class="flow" d="M555 355V379"/>
+  <rect x="18" y="382" width="816" height="52" rx="10" fill="#d5eafa"/>
+  <text class="label" x="38" y="415">Observations</text>
+  <text x="214" y="415">Select calibrated reads or pixels from aligned images.</text>
+
+  <path class="flow" d="M426 434V458"/>
+  <rect x="18" y="461" width="816" height="70" rx="10" fill="#143853"/>
+  <text class="label" x="38" y="503" style="fill:white">Retrieval</text>
+  <text x="214" y="490" style="fill:white">Fit the model to estimate surface and atmospheric properties</text>
+  <text x="214" y="514" style="fill:white">and their uncertainty.</text>
+
+  <path class="flow comparison" d="M426 531V555"/>
+  <path class="flow comparison" d="M835 93H848Q858 93 858 103V576Q858 586 848 586H837"/>
+  <rect class="simulation" x="18" y="558" width="816" height="56" rx="10"/>
+  <text class="label design" x="38" y="593">Simulations only</text>
+  <text x="214" y="593">Check retrieval errors against mission requirements.</text>
 </svg>

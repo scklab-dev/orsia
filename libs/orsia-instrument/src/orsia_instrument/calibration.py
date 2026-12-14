@@ -53,7 +53,9 @@ class RadiometricCalibration[T = None]:
 def calibrate[T](
     raw: DetectorReads, cal: RadiometricCalibration[T], *, temperatures: T | None = None
 ) -> CalibratedReads:
-    """Convert `raw` counts using `cal` after removing mean dark and optical background.
+    """Calibrate the raw pixel values in `raw.dn` using `cal`.
+
+    Calibration subtracts the mean dark charge and optical background.
 
     Supply `temperatures` exactly when `cal.thermal_model` is set. The model uses
     these estimates for all reads, including increments preceding missing samples.

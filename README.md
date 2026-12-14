@@ -1,43 +1,46 @@
 # Orsia
 
-Orsia is a Python framework for remote sensing. You can evaluate a proposed instrument with the same processing pipeline you develop for real observations.
+Orsia is a Python framework for optical Earth observation. Use Orsia to build a processing pipeline that estimates surface and atmospheric properties from real measurements. Before you build a new instrument, you can run simulated measurements through the same pipeline to predict its end-to-end performance.
 
-## Develop an operational processing pipeline
+![Calculate the radiance reaching the instrument from a known scene. Simulate the noisy raw pixel values the instrument would record. Convert recorded or simulated raw pixel values to radiance, or start with Level 1 radiance images. Fit a model to selected reads or pixels to estimate surface and atmospheric properties and their uncertainty. In simulations, subtract the known scene values from the estimates and check the retrieval errors against mission requirements.](docs/diagrams/pipeline-test.svg)
 
-Apply the instrument calibration to [convert decoded detector counts to radiance](libs/orsia-instrument/README.md#compute-radiance-by-read). The instrument’s position and pointing at each exposure let you [locate each measurement on the ground](libs/orsia-geometry/README.md#geolocation-at-a-known-exposure-time). You can then assemble a geolocated radiance image for each spectral band.
+## Build an operational processing pipeline
 
-If you already have Level 1 radiance images, start by [aligning the bands and selecting pixels](libs/orsia-observations/README.md#band-placement-resampling-and-selection) that cover the same ground.
+**Calibration.** A read is a measurement of one detector pixel at a specific time. The instrument records the raw pixel value as a digital number (DN). For both recorded and simulated reads, use the instrument’s calibration to [convert each usable value to radiance](libs/orsia-instrument/README.md#process-detector-measurements). If you have Level 1 radiance images, start at the next step.
 
-Fit a physical model to the selected pixels or directly to calibrated detector reads. In the [two-band example](libs/orsia-inverse/README.md#retrieve-reflectance-and-depth), the fit gives estimates of surface reflectance and atmospheric optical depth. The model also lets you quantify how measurement noise affects both estimates.
+**Observations.** Select measurements at the scale your model uses:
 
-## Evaluate a proposed instrument
+- If the model predicts radiance for each detector read, [select calibrated reads directly](libs/orsia-observations/README.md#band-placement-resampling-and-selection).
+- If the model predicts radiance on a ground grid, start with Level 1 images or [locate the reads on the ground](libs/orsia-geometry/README.md#geolocation-at-a-known-exposure-time) and assemble an image for each band. [Align the bands](libs/orsia-observations/README.md#band-placement-resampling-and-selection) on the grid so that corresponding pixels represent the same ground area. You can then combine repeated observations and select pixels for retrieval.
 
-In this example, the absorption band alone cannot distinguish a bright surface under strong absorption from a darker surface under weaker absorption. A [second band outside the absorption feature](libs/orsia-inverse/README.md#can-two-bands-separate-reflection-from-absorption) measures reflectance independently, so you can use the absorption band to estimate optical depth.
+**Retrieval.** Your model predicts the selected measurements from surface and atmospheric properties. Orsia adjusts those properties to fit the observations. In the [two-band example](libs/orsia-inverse/README.md#retrieve-reflectance-and-depth), the fit estimates surface reflectance and atmospheric optical depth. For a group of pixels, you can [fit a separate reflectance for each pixel and a shared optical depth](libs/orsia-inverse/README.md#fit-local-and-shared-parameters).
 
-To test the design, set the reflectance and optical depth in a scene and [simulate the detector counts](libs/orsia-instrument/README.md#simulate-an-l0-acquisition-by-read). The simulator returns `DetectorReads`, the same type you use for decoded counts. Run the pipeline and subtract each known value from its estimate to get the retrieval error.
+When two image pixels share a detector read, noise in that read affects both pixels. [Propagate the measurement covariance](libs/orsia-observations/README.md#local-uncertainty-on-explicit-axes) through linear resampling and averaging to account for these correlations. Use the resulting covariance to weight the observations in the fit and estimate how much measurement noise contributes to the uncertainty of the retrieved properties.
 
-![The pipeline calibrates simulated or decoded counts, selects valid reads and fits the model. For simulated counts, the test scene supplies the reference values for both estimates.](docs/diagrams/pipeline-test.svg)
+## Validate end-to-end instrument performance
 
-To compare **instrument designs**, keep the scene fixed and vary the spectral bands or the timing of exposures. Apply each design’s calibration and compare the bias and spread of the retrieval errors across repeated simulations with independent noise.
+Before construction begins, use end-to-end simulations to check whether the proposed instrument and its processing pipeline can meet the mission’s requirements for accuracy and coverage.
 
-To compare **processing methods**, reuse the same simulated counts so that differences in detector noise cannot affect the comparison.
+Choose scenes with known [surface and atmospheric properties](libs/orsia-scene/README.md) that represent the observing conditions expected during the mission. For each scene, calculate the radiance reaching the instrument and [simulate raw pixel values with noise](libs/orsia-instrument/README.md#how-much-do-raw-pixel-values-vary). Process the simulated measurements through the operational pipeline, from calibration to retrieval.
 
-## Run the examples
+Subtract each known scene value from its estimate to get the retrieval error. Repeat the simulation and retrieval with independent noise to estimate the bias and spread of the errors. Compare both with the mission’s accuracy requirements.
 
-After [setting up the Python environment](DEVELOPMENT.md#environment), you can run the [two-band retrieval](libs/orsia-inverse/README.md) and the [filter mosaic notebook](notebooks/filter_mosaic_response.ipynb) without external data. The notebook compares the spectral responses of two pixels with different filters on the same detector.
+Use the [planned scan](libs/orsia-observations/README.md#plan-a-scan) to find the fraction of the target area that the instrument covers in all required bands. Some measurements within that area may be unusable. To check the coverage requirement for the final product, measure the fraction of the target area where the pipeline returns valid estimates.
 
-The [instrument response notebook](notebooks/era5_hitran_instrument_responses.ipynb) uses [local atmospheric data](notebooks/README.md#atmospheric-inputs) to compare how much absorption contrast a wide filter and an eight-band mosaic preserve. A simulated scan over Toulouse shows how [coverage in all eight bands](libs/orsia-observations/README.md#check-coverage-of-a-ground-line) changes with each frame.
+If the predicted performance falls short, repeat the test on the same scenes with different spectral bands, viewing directions or exposure times. To compare processing methods for a given instrument, run each method on the same simulated reads. This keeps the detector noise identical across methods.
+
+To assess a choice of bands, vary one scene property at a time and predict how the signal changes in each band. Check whether you can distinguish the effects of different properties at the expected noise level. In the two-band example, a bright surface under strong absorption can give the same signal in the absorption band as a darker surface under weaker absorption. In this model, a [second band outside the absorption feature](libs/orsia-inverse/README.md#can-two-bands-separate-reflection-from-absorption) gives the surface reflectance. With reflectance known, the absorption band determines optical depth.
 
 ## Libraries
 
-Each library is a separate Python 3.14 package. You can use one library on its own or combine several in your application.
+Each library is a separate Python 3.14 package. You can use one library on its own or combine several in your application. After [setting up the Python environment](DEVELOPMENT.md#environment), run the [two-band example](libs/orsia-inverse/README.md#can-two-bands-separate-reflection-from-absorption) to see how the choice of bands affects what you can retrieve.
 
 | Library guide | Instrument simulation and data processing |
 | --- | --- |
-| [Instrument](libs/orsia-instrument/README.md) | [Model the spectral response](libs/orsia-instrument/README.md#choose-a-spectral-model), simulate detector reads and calibrate counts to radiance. |
-| [Geometry](libs/orsia-geometry/README.md) | Propagate orbits, locate measurements on the ground and [regrid geolocated images](libs/orsia-geometry/README.md#regrid-a-geolocated-image). |
+| [Instrument](libs/orsia-instrument/README.md) | [Model the spectral response](libs/orsia-instrument/README.md#choose-a-spectral-model), simulate detector reads and [convert raw pixel values to radiance](libs/orsia-instrument/README.md#process-detector-measurements). |
+| [Geometry](libs/orsia-geometry/README.md) | Propagate orbits, [locate measurements on the ground](libs/orsia-geometry/README.md#geolocation-at-a-known-exposure-time) and [regrid geolocated images](libs/orsia-geometry/README.md#regrid-a-geolocated-image). |
 | [Registration](libs/orsia-registration/README.md) | Estimate the [shift between images](libs/orsia-registration/README.md#refine-a-coarse-translation-to-subpixel-precision) or fit a pixel map to matching points. |
-| [Observations](libs/orsia-observations/README.md) | [Plan scans](libs/orsia-observations/README.md#plan-a-scan), assemble, resample and coadd band images, and [track error correlations when pixels share detector reads](libs/orsia-observations/README.md#local-uncertainty-on-explicit-axes). |
+| [Observations](libs/orsia-observations/README.md) | [Check ground coverage](libs/orsia-observations/README.md#check-coverage-of-a-ground-line), assemble and combine band images, and [select measurements for retrieval](libs/orsia-observations/README.md#band-placement-resampling-and-selection). |
 | [Inverse](libs/orsia-inverse/README.md) | Check which parameters the measurements constrain, [fit local and shared parameters](libs/orsia-inverse/README.md#fit-local-and-shared-parameters) and [combine correlated estimates](libs/orsia-inverse/README.md#consolidate-correlated-estimates). |
 
 | Library guide | Scene modelling |
