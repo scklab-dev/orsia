@@ -43,7 +43,7 @@ Install the wheels in a new virtual environment outside the workspace with binar
 
 The [ERA5/HITRAN notebook](notebooks/era5_hitran_sasktran2_five_bands.ipynb) compares top-of-atmosphere radiances from Next and SASKTRAN2. SASKTRAN2 and the notebook tools belong only to the root `dev` group. The notebook runs SASKTRAN2 in a separate process of the same workspace interpreter. On free-threaded macOS the source build uses the Rust nightly installed by `just setup`. The reference extension can enable the GIL in its own process; leave `PYTHON_GIL` unset.
 
-Both ERA5/HITRAN notebooks read local data only. Follow the [input preparation and verification instructions](notebooks/README.md#atmospheric-inputs) before execution. `ORSIA_FIVE_BAND_INPUTS` selects the prepared directory and defaults to `outputs/` in this workspace. Once the files are ready, execution needs no provider credentials, earlier Python environment or cached radiances. See [provenance and attribution](notebooks/README.md#provenance-and-attribution) before reusing the figures.
+Both ERA5/HITRAN notebooks require prepared local files. [Check the directory structure and verify the inputs](notebooks/README.md#atmospheric-inputs) before execution. `ORSIA_FIVE_BAND_INPUTS` selects the prepared directory and defaults to `outputs/` in this workspace. Neither notebook needs provider credentials or cached radiances. See [provenance and attribution](notebooks/README.md#provenance-and-attribution) before reusing the figures.
 
 From the Next workspace root, run the locked development kernel:
 
@@ -56,7 +56,7 @@ This updates the notebook figures and timing table in place. Its [scenario](note
 
 ## SWIR spectral response and band radiance
 
-The [instrument notebook](notebooks/era5_hitran_instrument_responses.ipynb) uses the same prepared input directory as the five-band comparison. It recomputes the 1645–1655 nm radiance spectrum and predicts how a wide filter and an eight-band mosaic convert it to mean photoelectrons and then to equivalent band radiances. Both cameras receive the same input. A second input adds a synthetic absorption at 1649 nm so the notebook can measure its remaining contrast in each band. The appendix simulates noisy reads and compares native ground footprints in a separate Toulouse scan. Both experiments evaluate the optical pose directly in ITRF and run without an orbit provider or cached legacy radiances.
+The [instrument notebook](notebooks/era5_hitran_instrument_responses.ipynb) uses the same prepared input directory as the five-band comparison. It recomputes the 1645–1655 nm radiance spectrum and predicts how a wide filter and an eight-band mosaic convert it to mean photoelectrons and then to equivalent band radiances. Both cameras receive the same input. A second input adds a synthetic absorption at 1649 nm so the notebook can measure its remaining contrast in each band. The appendix simulates noisy reads and compares native ground footprints in a separate Toulouse scan. Both experiments evaluate the optical pose directly in ITRF without an orbit provider.
 
 After `setup`, run from the workspace root:
 

@@ -183,7 +183,7 @@ class Covariance:
             raise MemoryError("dense covariance exceeds max_bytes")
         if self._projection is None:
             return np.diag(self._source) if self._source.ndim == 1 else self._source.copy()
-        # Column-wise products avoid a second square array, as in historical Orsia.
+        # Column-wise products avoid a second square array.
         result = np.empty((size, size), dtype=self.dtype)
         basis = np.zeros(size, dtype=np.float64)
         for j in range(size):
@@ -560,8 +560,8 @@ def _matrix_snapshot(
 def _projected_variances(
     matrix: NDArray[np.float64] | csr_array, source: FloatArray[Float]
 ) -> NDArray[np.float64]:
-    # Adapted from projected_variances in historical Orsia; use only the
-    # relevant source submatrix for a sparse row and bound dense workspace.
+    # Use only the relevant source submatrix for each sparse row.
+    # Process dense rows in blocks to limit temporary storage.
     if source.ndim == 1:
         if isinstance(matrix, csr_array):
             return np.asarray(matrix.multiply(source).multiply(matrix).sum(axis=1)).ravel()
