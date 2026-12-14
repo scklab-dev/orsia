@@ -1,250 +1,130 @@
-"""Declare local Cartesian frames and convert dated terrestrial coordinates.
-
-SatKit owns its normal auxiliary search, lazy public-file downloads and process-global
-caches. Callers serialize backend operations and refresh; Geometry does not claim an
-absolute identity for the EOP file selected by that backend. Core ray operations remain
-independent of SatKit and provider access.
-"""
+"""Dated Cartesian states and geocentric frame transformations."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from numpy.typing import NDArray
 
-from orsia_geometry import times as _times
+from orsia_foundations.time import TimeInterval, validate_times, validate_utc_epoch
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    from numpy.typing import NDArray
+    from satkit import frame as SatKitFrame
+
 
 type Frame = Literal["GCRS", "ITRF", "TEME"]
 
 
-@dataclass(frozen=True, eq=False)
-class LocalCartesianFrame:
-    """Identify Cartesian x/y/z axes and their caller-declared vertical datum.
+@dataclass(frozen=True, slots=True, eq=False)
+class CartesianStates:
+    """One frame and UTC epoch for a batch of already computed Cartesian states.
 
-    Unanchored synthetic declarations match only by object identity. An anchored
-    chart uses ``itrf = origin_itrf_m + basis_itrf @ local_xyz_m``. Columns of the
-    basis are local unit axes expressed in ITRF. The caller establishes the
-    datum's physical meaning; this declaration performs no datum conversion.
-
-    Attributes:
-        name: Nonempty descriptive name; equal names do not establish alignment.
-        vertical_datum: Nonempty declaration of the local altitude reference.
-        origin_itrf_m: Optional finite float64 (3,) ITRF origin in metres.
-        basis_itrf: Optional finite float64 (3,3) right-handed orthonormal basis,
-            supplied together with the origin. Numerical rotation tolerance is 1e-12.
-            Both arrays are owned immutable snapshots.
+    The float64 arrays are read-only snapshots, with shapes (N,) for elapsed SI
+    seconds and (N, 3) for positions in metres and coordinate velocities in m/s.
+    No interpolation, time ordering or uniqueness is implied.
     """
 
-    name: str
-    vertical_datum: str
-    origin_itrf_m: NDArray[np.float64] | None = None
-    basis_itrf: NDArray[np.float64] | None = None
+    epoch: datetime
+    frame: Frame
+    times_s: NDArray[np.float64]
+    positions_m: NDArray[np.float64]
+    velocities_m_s: NDArray[np.float64]
 
     def __post_init__(self) -> None:
-        """Validate and snapshot an optional georeferenced chart.
-
-        Raises:
-            ValueError: Names, paired anchor inputs, finite axes or rotation fail.
-        """
-        if not self.name or not self.vertical_datum:
-            raise ValueError("frame name and vertical datum must be nonempty")
-        if (self.origin_itrf_m is None) != (self.basis_itrf is None):
-            raise ValueError("frame origin and basis must be supplied together")
-        if self.origin_itrf_m is not None and self.basis_itrf is not None:
-            origin, basis = self.origin_itrf_m, self.basis_itrf
-            if (
-                origin.shape != (3,)
-                or basis.shape != (3, 3)
-                or origin.dtype != np.float64
-                or basis.dtype != np.float64
-                or not np.isfinite(origin).all()
-                or not np.isfinite(basis).all()
-                or not np.allclose(basis.T @ basis, np.eye(3), rtol=0, atol=1e-12)
-                or not np.isclose(np.linalg.det(basis), 1, rtol=0, atol=1e-12)
+        validate_utc_epoch(self.epoch)
+        _validate_frame(self.frame)
+        validate_times(self.times_s)
+        for name in ("times_s", "positions_m", "velocities_m_s"):
+            value = getattr(self, name)
+            if name != "times_s" and (
+                not isinstance(value, np.ndarray)
+                or value.dtype != np.float64
+                or value.shape != (self.times_s.size, 3)
+                or not np.isfinite(value).all()
             ):
                 raise ValueError(
-                    "finite float64 origin and right-handed orthonormal basis required"
+                    "positions and velocities must be finite float64 arrays of shape (N, 3)"
                 )
-            for name, values in (("origin_itrf_m", origin), ("basis_itrf", basis)):
-                owned = np.frombuffer(values.tobytes(), dtype=np.float64).reshape(values.shape)
-                object.__setattr__(self, name, owned)
-
-
-def same_local_frame(left: LocalCartesianFrame, right: LocalCartesianFrame) -> bool:
-    """Compare frame identity or exact anchored coordinates and vertical datum.
-
-    Args:
-        left: First local chart declaration.
-        right: Second local chart declaration.
-
-    Returns:
-        True for a shared declaration or exactly equal anchored origin, basis and
-        datum. Independent synthetic charts return False even with equal names.
-        No coordinate tolerance, alignment or implicit reprojection is applied.
-    """
-    if left is right:
-        return True
-    return bool(
-        left.origin_itrf_m is not None
-        and right.origin_itrf_m is not None
-        and left.vertical_datum == right.vertical_datum
-        and np.array_equal(left.origin_itrf_m, right.origin_itrf_m)
-        and np.array_equal(left.basis_itrf, right.basis_itrf)
-    )
-
-
-def require_utc_epoch(epoch: datetime) -> None:
-    """Validate a timezone-aware zero-offset UTC epoch without backend access.
-
-    Args:
-        epoch: Reference datetime for elapsed SI seconds.
-
-    Raises:
-        ValueError: Epoch is naive or has a nonzero UTC offset.
-    """
-    if epoch.tzinfo is None or epoch.utcoffset() != timedelta(0):
-        raise ValueError("epoch must be a timezone-aware UTC datetime")
-
-
-def require_time_support(times_s: NDArray[np.float64], validity_s: tuple[float, float]) -> None:
-    """Check finite elapsed seconds against a finite closed interval.
-
-    Args:
-        times_s: Finite one-dimensional elapsed seconds, allowing order/repeats/empty input.
-        validity_s: Finite ordered inclusive lower/upper elapsed-second bounds.
-
-    Raises:
-        ValueError: Interval, time shape, finiteness or closed support is invalid.
-    """
-    bounds = np.asarray(validity_s, dtype=np.float64)
-    if (
-        bounds.shape != (2,)
-        or not np.isfinite(bounds).all()
-        or bounds[0] > bounds[1]
-        or times_s.ndim != 1
-        or not np.isfinite(times_s).all()
-        or np.any((times_s < bounds[0]) | (times_s > bounds[1]))
-    ):
-        raise ValueError("times must lie in the finite closed validity interval")
+            snapshot = value.copy()
+            snapshot.flags.writeable = False
+            object.__setattr__(self, name, snapshot)
 
 
 def frame_rotations(
     times_s: NDArray[np.float64],
     *,
-    epoch: datetime,
-    validity_s: tuple[float, float],
+    validity: TimeInterval,
     from_frame: Frame = "GCRS",
     to_frame: Frame = "ITRF",
 ) -> NDArray[np.float64]:
-    """Rotate column vectors between GCRS, TEME and ITRF with full IERS 2010 reduction.
+    """Return source-to-target column-vector rotations (N, 3, 3) in query order.
 
-    Args:
-        times_s: Finite (times,) physical elapsed SI seconds.
-        epoch: Timezone-aware UTC reference instant.
-        validity_s: Finite closed caller-accepted interval.
-        from_frame: Source GCRS, TEME or ITRF axes; GCRS maps to SatKit GCRF axes.
-        to_frame: Destination axes; ITRF uses the backend's IERS 2010 realization,
-            IAU 2006/2000A reduction and available EOP, excluding solid/ocean tides.
+    Times are elapsed SI seconds from `validity.epoch`. Identity and empty
+    requests need no backend. Other requests use SatKit's Earth orientation
+    data and its out-of-coverage fallback.
 
     Returns:
-        Owned writable float64 (times,3,3) source-to-destination rotations. EOP
-        status must be observed or predicted at every date; missing/held values fail.
-        First use can trigger SatKit's normal public auxiliary acquisition.
-
+        Owned float64 source-to-target rotations of shape (N, 3, 3).
     Raises:
-        ValueError: Frame names, epoch or support are invalid.
-        RuntimeError: Auxiliary EOP coverage is absent or the backend operation fails.
-        ImportError: The required SatKit installation cannot load.
+        ValueError: Invalid time support or frame.
     """
-    require_utc_epoch(epoch)
-    require_time_support(times_s, validity_s)
-    instants = _times._native_instants(times_s, epoch=epoch)
-    import satkit
+    validate_times(times_s, validity)
+    _validate_frame(from_frame)
+    _validate_frame(to_frame)
+    if from_frame == to_frame or not times_s.size:
+        return np.broadcast_to(np.eye(3, dtype=np.float64), (times_s.size, 3, 3)).copy()
+    from satkit import duration, frametransform, time
 
-    frames = {"GCRS": satkit.frame.GCRF, "ITRF": satkit.frame.ITRF, "TEME": satkit.frame.TEME}
-    if from_frame not in frames or to_frame not in frames:
-        raise ValueError("supported frames are GCRS, ITRF and TEME")
-    if from_frame == to_frame:
-        return np.broadcast_to(np.eye(3), (len(instants), 3, 3)).copy()
-    if any(satkit.frametransform.eop_status(t) not in ("observed", "predicted") for t in instants):
-        raise RuntimeError("Earth-orientation coverage is missing or extrapolated")
-    rotations = np.empty((len(instants), 3, 3), dtype=np.float64)
-    for index, instant in enumerate(instants):
-        rotations[index] = satkit.frametransform.rotation(
-            frames[from_frame], frames[to_frame], instant
-        ).to_rotation_matrix()
-    return rotations
+    epoch = time.from_datetime(validity.epoch)
+    instants = [epoch + duration(seconds=float(t)) for t in times_s]
+    rotations = frametransform.rotation(
+        _satkit_frame(from_frame), _satkit_frame(to_frame), instants
+    )
+    return np.stack([q.to_rotation_matrix() for q in rotations])
 
 
 def transform_states(
-    times_s: NDArray[np.float64],
-    positions_m: NDArray[np.float64],
-    velocities_m_s: NDArray[np.float64],
+    states: CartesianStates,
     *,
-    epoch: datetime,
-    validity_s: tuple[float, float],
-    from_frame: Frame = "GCRS",
-    to_frame: Frame = "ITRF",
-    derivative_step_s: float = 0.5,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Transform positions and their coordinate-time derivatives consistently.
+    to_frame: Frame,
+    validity: TimeInterval,
+) -> CartesianStates:
+    """Transform geocentric positions and velocities using SatKit's state transform.
 
-    Args:
-        times_s: Finite (times,) physical elapsed SI seconds.
-        positions_m: Borrowed finite (times,3) source-frame positions, metres.
-        velocities_m_s: Matching coordinate derivatives, metres per second.
-        epoch: Timezone-aware UTC reference instant.
-        validity_s: Closed accepted interval for the supplied states.
-        from_frame: GCRS, ITRF or TEME source axes.
-        to_frame: GCRS, ITRF or TEME destination axes.
-        derivative_step_s: Finite central-difference half-step of at least 1e-4 seconds.
-            Auxiliary coverage must also include dates shifted by this amount.
+    Input times must lie in the declared validity. SatKit includes the Earth-spin
+    velocity term for transformations between ITRF and inertial frames. This is
+    not a full time derivative of the rotation, and no shifted dates are sampled.
 
     Returns:
-        Owned writable destination positions and velocities, both (times,3).
-        Velocity is R @ v + Rdot @ r; Rdot uses central differences of the full
-        rotation, including precession/nutation and Earth rotation. Inputs stay unchanged.
-        Step refinement is needed for the intended velocity error budget.
-
+        Target-frame state snapshots in input order.
     Raises:
-        ValueError: State shape, finite values, derivative step or time/frame support is invalid.
-        RuntimeError: Required auxiliary coverage or backend evaluation fails.
-        ImportError: The required SatKit installation cannot load.
+        ValueError: Incompatible state epoch, support or frame, or non-finite output.
     """
-    if (
-        positions_m.shape != (len(times_s), 3)
-        or velocities_m_s.shape != positions_m.shape
-        or not np.isfinite(positions_m).all()
-        or not np.isfinite(velocities_m_s).all()
-        or not np.isfinite(derivative_step_s)
-        or derivative_step_s < 1e-4
-    ):
-        raise ValueError("finite matching states and derivative step >= 1e-4 seconds required")
-    rotation = frame_rotations(
-        times_s, epoch=epoch, validity_s=validity_s, from_frame=from_frame, to_frame=to_frame
-    )
-    padded = (validity_s[0] - derivative_step_s, validity_s[1] + derivative_step_s)
-    plus = frame_rotations(
-        times_s + derivative_step_s,
-        epoch=epoch,
-        validity_s=padded,
-        from_frame=from_frame,
-        to_frame=to_frame,
-    )
-    minus = frame_rotations(
-        times_s - derivative_step_s,
-        epoch=epoch,
-        validity_s=padded,
-        from_frame=from_frame,
-        to_frame=to_frame,
-    )
-    derivative = (plus - minus) / (2 * derivative_step_s)
-    positions = np.einsum("tij,tj->ti", rotation, positions_m)
-    velocities = np.einsum("tij,tj->ti", rotation, velocities_m_s) + np.einsum(
-        "tij,tj->ti", derivative, positions_m
-    )
-    return positions, velocities
+    if states.epoch != validity.epoch:
+        raise ValueError("state and transformation validity must share the same epoch")
+    validate_times(states.times_s, validity)
+    _validate_frame(to_frame)
+    if to_frame == states.frame or not states.times_s.size:
+        return CartesianStates(
+            states.epoch, to_frame, states.times_s, states.positions_m, states.velocities_m_s
+        )
+    from satkit import duration, frametransform, time
+
+    epoch = time.from_datetime(states.epoch)
+    source, target = _satkit_frame(states.frame), _satkit_frame(to_frame)
+    position = np.empty_like(states.positions_m)
+    velocity = np.empty_like(states.velocities_m_s)
+    for i, t in enumerate(states.times_s):
+        position[i], velocity[i] = frametransform.transform_state(
+            source,
+            target,
+            epoch + duration(seconds=float(t)),
+            states.positions_m[i],
+            states.velocities_m_s[i],
+        )
+    return CartesianStates(states.epoch, to_frame, states.times_s, position, velocity)
 
 
 def transform_rays(
@@ -252,8 +132,7 @@ def transform_rays(
     origins_m: NDArray[np.float64],
     directions: NDArray[np.float64],
     *,
-    epoch: datetime,
-    validity_s: tuple[float, float],
+    validity: TimeInterval,
     from_frame: Frame = "GCRS",
     to_frame: Frame = "ITRF",
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -262,30 +141,25 @@ def transform_rays(
     Each origin and unit direction receives the same dated column-vector rotation.
     Distinct flattened dates are evaluated internally, then the original leading
     axes, order and repetitions are restored. Ray coordinates need no velocity
-    derivative or shifted auxiliary dates. SatKit is imported lazily through
-    frame_rotations; callers serialize native operations and auxiliary refresh.
+    derivative or shifted auxiliary dates.
 
     Args:
         times_s: Finite elapsed SI seconds, exactly matching the ray leading axes (...).
         origins_m: Borrowed finite (...,3) source-frame x/y/z origins in metres.
         directions: Matching finite unit (...,3) source-frame directions, with
             absolute norm tolerance 1e-10. Inputs remain unchanged.
-        epoch: Timezone-aware UTC reference instant with zero offset.
-        validity_s: Finite closed accepted interval in elapsed seconds.
+        validity: Closed accepted interval and reference epoch.
         from_frame: GCRS, ITRF or TEME source axes.
         to_frame: GCRS, ITRF or TEME destination axes.
 
     Returns:
         Independent owned writable float64 origins in metres and unit directions,
         both (...,3) in to_frame. Scalar and empty leading axes are preserved.
-        First use can acquire normal public SatKit auxiliary files. Non-identity
-        transformations require observed/predicted EOP at every distinct date.
+        Non-identity transformations use SatKit's Earth orientation data.
 
     Raises:
         ValueError: Ray shapes, finite values, direction norms, epoch, frames or
             time support are invalid.
-        ImportError: The required SatKit installation cannot load.
-        RuntimeError: Required EOP coverage or backend evaluation fails.
     """
     if (
         origins_m.ndim < 1
@@ -301,9 +175,24 @@ def transform_rays(
         )
     dates, inverse = np.unique(times_s.reshape(-1), return_inverse=True)
     rotations = frame_rotations(
-        dates, epoch=epoch, validity_s=validity_s, from_frame=from_frame, to_frame=to_frame
+        dates,
+        validity=validity,
+        from_frame=from_frame,
+        to_frame=to_frame,
     )[inverse].reshape((*times_s.shape, 3, 3))
     return (
         np.einsum("...ij,...j->...i", rotations, origins_m),
         np.einsum("...ij,...j->...i", rotations, directions),
     )
+
+
+def _validate_frame(frame: Frame) -> None:
+    if frame not in ("GCRS", "ITRF", "TEME"):
+        raise ValueError("supported frames are GCRS, ITRF and TEME")
+
+
+def _satkit_frame(name: Frame) -> SatKitFrame:
+    # Keep direct terrestrial geometry independent of SatKit.
+    from satkit import frame
+
+    return {"GCRS": frame.GCRF, "TEME": frame.TEME, "ITRF": frame.ITRF}[name]

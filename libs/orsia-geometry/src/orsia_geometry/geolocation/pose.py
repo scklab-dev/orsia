@@ -1,0 +1,204 @@
+"""Evaluate optical origins and axes directly in ITRF or compose a fixed platform mount."""
+
+from dataclasses import KW_ONLY, dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from orsia_foundations.time import validate_times
+from orsia_geometry.earth.geodetic import from_geocentric, to_geocentric
+from orsia_geometry.frames import frame_rotations
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from numpy.typing import NDArray
+
+    from orsia_foundations.arrays import Float64Vector, FloatCube, FloatDenseMatrix
+    from orsia_foundations.pose import EarthFrame, OpticalFrame, PoseTrack, Rotation3, Vector3
+    from orsia_foundations.time import TimeInterval
+    from orsia_geometry.frames import CartesianStates, Frame
+
+
+type PoseAt = Callable[[Float64Vector], tuple[FloatDenseMatrix[np.float64], FloatCube[np.float64]]]
+type AttitudeAt = Callable[[Float64Vector], FloatCube[np.float64]]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class OpticalMount:
+    """Fixed platform-frame offset in metres and proper rotation from optical to platform axes.
+
+    Both inputs are held as read-only float64 snapshots.
+    """
+
+    offset_p_m: Vector3
+    optical_to_platform: Rotation3
+
+    def __post_init__(self) -> None:
+        _validate_vectors(self.offset_p_m, (3,), "mount offset")
+        _validate_rotations(self.optical_to_platform, (3, 3))
+        for name in ("offset_p_m", "optical_to_platform"):
+            value = getattr(self, name).copy()
+            value.flags.writeable = False
+            object.__setattr__(self, name, value)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class OpticalPoseModel:
+    """One evaluable optical pose in ITRF over a closed interval of elapsed SI seconds.
+
+    `pose_at` accepts an arbitrary float64 (N,) batch at `validity.epoch`, returning
+    geocentric origins in metres (N, 3) and optical-to-ITRF rotations (N, 3, 3).
+    `optical_frame` identifies the input axes of those rotations.
+    Keep the callback's configuration stable while using the model.
+    """
+
+    validity: TimeInterval
+    pose_at: PoseAt
+    _: KW_ONLY
+    optical_frame: OpticalFrame
+
+    @property
+    def earth_frame(self) -> EarthFrame:
+        """Terrestrial frame of the pose origins and rotated directions."""
+        return "ITRF"
+
+    def at(self, t_s: float) -> tuple[Vector3, Rotation3]:
+        """Evaluate one pose at elapsed SI seconds from `validity.epoch`.
+
+        Returns:
+            Pupil origin in metres and the proper optical-to-ITRF rotation.
+        """
+        origins, rotations = self.evaluate(np.array([t_s], dtype=np.float64))
+        return origins[0], rotations[0]
+
+    def evaluate(
+        self, times_s: Float64Vector
+    ) -> tuple[FloatDenseMatrix[np.float64], FloatCube[np.float64]]:
+        """Evaluate at finite supported times.
+
+        Returns:
+            Origins and rotations in query order, including repeats.
+        """
+        validate_times(times_s, self.validity)
+        if not times_s.size:
+            return np.empty((0, 3), dtype=np.float64), np.empty((0, 3, 3), dtype=np.float64)
+        origins, rotations = self.pose_at(times_s.copy())
+        _validate_vectors(origins, (times_s.size, 3), "optical origins")
+        _validate_rotations(rotations, (times_s.size, 3, 3))
+        return origins, rotations
+
+    @classmethod
+    def from_platform(
+        cls,
+        validity: TimeInterval,
+        trajectory: Callable[[Float64Vector], CartesianStates],
+        attitude: AttitudeAt,
+        mount: OpticalMount,
+        *,
+        frame: Frame,
+        optical_frame: OpticalFrame,
+    ) -> OpticalPoseModel:
+        """Compose a trajectory and platform-to-frame attitude with a fixed mount.
+
+        The caller selects an interval where both sources and any required terrestrial
+        transformation are valid. Trajectory states must match the query's frame, epoch
+        and times. ITRF sources need no Earth orientation data. Other sources
+        use SatKit's Earth orientation data for the rotation to ITRF.
+        `optical_frame` identifies the input axes of `mount.optical_to_platform`.
+
+        Returns:
+            A pose that evaluates the composed optical origin and axes in ITRF.
+        Raises:
+            ValueError: The declared trajectory frame is unsupported.
+        """
+        if frame not in ("ITRF", "GCRS", "TEME"):
+            raise ValueError("unsupported platform trajectory frame")
+
+        def compose(
+            times_s: Float64Vector,
+        ) -> tuple[FloatDenseMatrix[np.float64], FloatCube[np.float64]]:
+            states = trajectory(times_s.copy())
+            if (
+                states.epoch != validity.epoch
+                or states.frame != frame
+                or not np.array_equal(states.times_s, times_s)
+            ):
+                raise ValueError(
+                    "trajectory states must match the platform epoch, frame and query times"
+                )
+            platform = attitude(times_s.copy())
+            _validate_rotations(platform, (times_s.size, 3, 3))
+            origin = states.positions_m + platform @ mount.offset_p_m
+            rotation = platform @ mount.optical_to_platform
+            if frame == "ITRF":
+                return origin, rotation
+            terrestrial = frame_rotations(
+                times_s,
+                validity=validity,
+                from_frame=frame,
+                to_frame="ITRF",
+            )
+            return np.einsum("nij,nj->ni", terrestrial, origin), terrestrial @ rotation
+
+        return cls(validity, compose, optical_frame=optical_frame)
+
+
+def nadir_motion(pose_track: PoseTrack, interval: TimeInterval) -> tuple[float, float]:
+    """Estimate pupil height and ground speed at the midpoint of a smooth passage.
+
+    Args:
+        pose_track: ITRF pupil poses. Only the origins determine the nadir trace.
+        interval: Positive-duration interval within the pose validity at the same epoch.
+
+    Returns:
+        WGS84 ellipsoidal height in metres and nadir speed in m/s. Project the origins
+        up to 0.05 s either side of the midpoint along the ellipsoid normals. Divide
+        the chord between the zero-height points by the elapsed time. The estimate
+        assumes negligible curvature and speed change over this short interval.
+
+    Raises:
+        ValueError: Invalid interval, unresolved time difference, or a sampled origin
+            outside the supported geocentric radius range of 6e6 to 1e9 metres.
+    """
+    if pose_track.earth_frame != "ITRF" or not pose_track.validity.contains(interval):
+        raise ValueError("nadir motion requires ITRF poses covering the interval")
+    start, stop = interval.start_s, interval.stop_s
+    mid = start / 2 + stop / 2
+    before, after = max(start, mid - 0.05), min(stop, mid + 0.05)
+    if not before < after:
+        raise ValueError("nadir motion requires a resolvable positive time interval")
+    positions = np.stack([pose_track.at(t)[0] for t in (before, mid, after)])
+    radii = np.linalg.norm(positions, axis=1)
+    if not np.all((6e6 <= radii) & (radii <= 1e9)):
+        raise ValueError("pupil positions outside the supported geocentric radius range")
+    llh = from_geocentric(positions)
+    ground = to_geocentric(llh[::2, 0], llh[::2, 1], np.float64(0))
+    speed = np.linalg.norm(ground[1] - ground[0]) / (after - before)
+    return float(llh[1, 2]), float(speed)
+
+
+def _optical_poses(
+    pose_model: OpticalPoseModel, times_s: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    dates, inverse = np.unique(times_s, return_inverse=True)
+    origins, rotations = pose_model.evaluate(dates)
+    return origins[inverse], rotations[inverse]
+
+
+def _validate_vectors(value: NDArray[np.float64], shape: tuple[int, ...], name: str) -> None:
+    if (
+        not isinstance(value, np.ndarray)
+        or value.dtype != np.float64
+        or value.shape != shape
+        or not np.isfinite(value).all()
+    ):
+        raise ValueError(f"{name} must be a finite float64 array of shape {shape}")
+
+
+def _validate_rotations(rotations: NDArray[np.float64], shape: tuple[int, ...]) -> None:
+    _validate_vectors(rotations, shape, "attitude rotations")
+    if not np.allclose(
+        rotations.swapaxes(-2, -1) @ rotations, np.eye(3, dtype=np.float64), atol=1e-10, rtol=0
+    ) or not np.allclose(np.linalg.det(rotations), 1, atol=1e-10, rtol=0):
+        raise ValueError("attitude must be a proper rotation")

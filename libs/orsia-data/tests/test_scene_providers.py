@@ -9,17 +9,17 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from orsia_data import (
+
+from orsia_data.acquisition import http, terrain
+from orsia_data.acquisition.imagery import (
     download_cdse,
-    download_copernicus_dem,
     download_earthdata,
     earthdata_links,
-    http,
-    retrieve_file,
     search_earthdata,
     search_sentinel2_l2a,
 )
-from orsia_data.services import copernicus_dem as terrain
+from orsia_data.acquisition.terrain import download_copernicus_dem
+from orsia_data.acquisition.transfer import retrieve_file
 
 START, END = datetime(2024, 1, 1, tzinfo=UTC), datetime(2024, 1, 2, tzinfo=UTC)
 BBOX = (-1.0, 40.0, 2.0, 42.0)
@@ -85,6 +85,15 @@ def test_bad_pages(monkeypatch, content):
         search_sentinel2_l2a(bbox=BBOX, start=START, end=END)
     with pytest.raises(ValueError):
         search_earthdata(product="AG100.003", bbox=BBOX, temporal=None)
+
+
+@pytest.mark.parametrize("feed", [None, [], {"entry": None}, {"entry": [None]}])
+def test_cmr_rejects_malformed_feed_objects(feed):
+    session = http.JsonSession(
+        open_url=lambda *a, **kw: io.BytesIO(json.dumps({"feed": feed}).encode())
+    )
+    with pytest.raises(ValueError, match="CMR granule page"):
+        search_earthdata(product="AG100.003", bbox=BBOX, temporal=None, session=session)
 
 
 def test_links():

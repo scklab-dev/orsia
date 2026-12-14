@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="252" viewBox="0 0 760 252" role="img" aria-label="Native grid and returned window" aria-describedby="desc">
+  <desc id="desc">The outlined window in the upper left of the native grid contains rows 0 and 1 and columns 0 through 2. Each returned pixel keeps its native size and position.</desc>
+  <style>
+    text { font: 16px Arial, sans-serif; fill: #263d54; text-anchor: middle; }
+    .name { font: bold 18px Menlo, Consolas, monospace; fill: #162f47; }
+  </style>
+  <rect width="760" height="252" rx="12" fill="#f5f8fb"/>
+  <g id="native">
+    <text class="name" x="183" y="34">red.metadata.grid</text>
+    <text x="183" y="59">Native band (schematic)</text>
+    <rect x="63" y="96" width="240" height="120" fill="white" stroke="#91a6b8"/>
+    <path d="M93 96v120m30-120v120m30-120v120m30-120v120m30-120v120m30-120v120m30-120v120M63 126h240M63 156h240M63 186h240" stroke="#91a6b8"/>
+    <text x="78" y="87">0</text>
+    <text x="108" y="87">1</text>
+    <text x="138" y="87">2</text>
+    <text x="46" y="117">0</text>
+    <text x="46" y="147">1</text>
+  </g>
+  <g id="selection" fill="#d5f3ed" stroke="#085851">
+    <rect x="63" y="96" width="90" height="60" stroke-width="3"/>
+    <path d="M93 96v60M123 96v60M63 126h90"/>
+  </g>
+  <g id="read">
+    <text class="name" x="402" y="139">read_band</text>
+    <path d="M326 156h152m-9-8 9 8-9 8" fill="none" stroke="#405c73" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+  <g id="window">
+    <text class="name" x="611" y="34">red.grid</text>
+    <text x="611" y="59">2 rows, 3 columns</text>
+    <use href="#selection" x="503" y="30"/>
+    <text x="611" y="216">red.reflectance and red.valid</text>
+  </g>
+</svg>

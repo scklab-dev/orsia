@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="556" viewBox="0 0 760 556" role="img" aria-label="Sentinel-2 inventory and surface reflectance classes" aria-describedby="desc">
+  <desc id="desc">Sentinel2L2A.read_band returns a SurfaceReflectanceBand whose metadata refers to one BandMetadata entry in the inventory. BandMetadata holds the full native RasterGrid and an optional BandResponse. The band's RasterGrid covers the returned pixels.</desc>
+  <style>
+    text { font: 16px Menlo, Consolas, monospace; fill: #263d54; }
+    .name { font: bold 18px Arial, sans-serif; fill: #162f47; }
+    .note { font: 16px Arial, sans-serif; fill: #38536a; }
+    .card { fill: white; stroke: #91a6b8; stroke-width: 1.2; }
+    .rule { stroke: #c8d6e0; }
+    .link { fill: none; stroke: #405c73; stroke-width: 2; stroke-linejoin: round; }
+    .result { stroke: #08665f; stroke-dasharray: 6 4; }
+  </style>
+  <rect width="760" height="556" rx="12" fill="#f5f8fb"/>
+
+  <g id="inventory">
+    <rect class="card" x="16" y="16" width="330" height="164" rx="7"/>
+    <path d="M16 60V24q0-8 8-8h314q8 0 8 8v36Z" fill="#184e75"/>
+    <text class="name" x="32" y="45" style="fill:white">Sentinel2L2A</text>
+    <text x="32" y="95">missing_images: tuple[Path, ...]</text>
+    <path class="rule" d="M16 119H346"/>
+    <text x="32" y="143">read_band(band, *, tile=None,</text>
+    <text x="62" y="166">rows=…, cols=…)</text>
+  </g>
+  <g id="band">
+    <rect class="card" x="456" y="16" width="288" height="164" rx="7"/>
+    <path d="M456 60V24q0-8 8-8h272q8 0 8 8v36Z" fill="#d5f3ed"/>
+    <text class="name" x="472" y="45" style="fill:#085851">SurfaceReflectanceBand</text>
+    <text x="472" y="84">reflectance</text>
+    <text class="note" x="472" y="106">Values in (row, column) order</text>
+    <text x="472" y="138">valid</text>
+    <text class="note" x="472" y="160">Boolean mask of the same shape</text>
+  </g>
+  <g id="read-result">
+    <path class="link result" d="M346 149H455"/>
+    <path class="link" style="stroke:#08665f" d="M448 143l7 6-7 6"/>
+    <text class="note" x="401" y="137" text-anchor="middle" style="fill:#08665f">returns</text>
+  </g>
+
+  <g id="metadata">
+    <rect class="card" x="16" y="256" width="330" height="128" rx="7"/>
+    <text class="name" x="32" y="284">BandMetadata</text>
+    <path class="rule" d="M16 298H346"/>
+    <text x="32" y="322">band, tile</text>
+    <text x="32" y="346">acquired_at, centre_nm</text>
+    <text x="32" y="370">quality, uncertainty</text>
+  </g>
+  <g id="grid">
+    <rect class="card" x="520" y="256" width="224" height="128" rx="7"/>
+    <text class="name" x="536" y="284">RasterGrid</text>
+    <path class="rule" d="M520 298H744"/>
+    <text x="536" y="322">shape</text>
+    <text x="536" y="346">affine</text>
+    <text x="536" y="370">crs</text>
+  </g>
+  <g id="response">
+    <rect class="card" x="16" y="450" width="330" height="90" rx="7"/>
+    <text class="name" x="32" y="478">BandResponse</text>
+    <path class="rule" d="M16 492H346"/>
+    <text x="32" y="521">grid, normalised_shape</text>
+  </g>
+
+  <g id="fields">
+    <path class="link" d="M36 180V255m-6-7 6 7 6-7"/>
+    <text x="50" y="213">bands</text>
+    <text class="note" x="50" y="235">One per local native image</text>
+    <path class="link" d="M484 180V221H314V255m-6-7 6 7 6-7"/>
+    <text x="330" y="211">metadata</text>
+    <text class="note" x="330" y="243">Selected entry</text>
+    <path class="link" d="M540 180V255m-6-7 6 7 6-7"/>
+    <text x="554" y="213">grid</text>
+    <text class="note" x="554" y="235">Returned pixels</text>
+    <path class="link" d="M346 325H519m-7-6 7 6-7 6"/>
+    <text x="433" y="314" text-anchor="middle">grid</text>
+    <text class="note" x="433" y="348" text-anchor="middle">Full native band</text>
+    <path class="link" d="M36 384V449m-6-7 6 7 6-7"/>
+    <text x="50" y="413">spectral_response</text>
+    <text class="note" x="50" y="435">Optional</text>
+  </g>
+  <g id="legend">
+    <path class="link" d="M394 476h52m-7-6 7 6-7 6"/>
+    <text class="note" x="462" y="481">Field that holds a reference</text>
+    <path class="link result" d="M394 511h52"/>
+    <path class="link" style="stroke:#08665f" d="M439 505l7 6-7 6"/>
+    <text class="note" x="462" y="516">Method return type</text>
+  </g>
+</svg>

@@ -1,19 +1,44 @@
 [project]
 name = "orsia-data"
 version = "0.1.0"
-description = "Explicit scientific acquisition, product readers and geospatial preparation"
+description = "Native product acquisition and offline selection of scientific data"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
-dependencies = ["numpy>=2.3,<3", "scipy>=1.16,<2", "orsia-radiative==0.1.0", "orsia-geometry==0.1.0"]
+dependencies = []
 
 [project.optional-dependencies]
-orbital = ["orsia-geometry[orbital]==0.1.0", "satkit==0.24.1"]
-hitran = ["hitran-api==1.3.0.0"]
-atmosphere = ["eccodes>=2.47,<3", "h5netcdf>=1.6,<2", "h5py>=3.15,<4"]
-geospatial = ["rasterio>=1.5,<2", "pyproj>=3.7,<4", "h5py>=3.15,<4"]
+cds = ["cdsapi>=0.7.7,<1"]
+stac = ["pystac-client>=0.9.1,<0.10", "stac-pydantic>=3.7.2,<4"]
+weather = ["numpy>=2.3,<3", "orsia-foundations", "orsia-atmosphere", "h5netcdf>=1.8,<2", "h5py>=3.16,<4", "eccodes>=2.50.1,<3"]
+imagery = ["numpy>=2.3,<3", "orsia-foundations", "orsia-geometry", "pillow>=13,<14"]
+terrain = ["numpy>=2.3,<3", "orsia-geometry", "pillow>=13,<14"]
+orbits = ["orsia-foundations", "orsia-geometry"]
+solar = ["numpy>=2.3,<3", "orsia-foundations", "orsia-radiative"]
+spectroscopy = ["numpy>=2.3,<3", "orsia-foundations", "orsia-spectroscopy", "scipy>=1.16,<2"]
+tips = ["numpy>=2.3,<3", "orsia-foundations", "orsia-spectroscopy", "scipy>=1.16,<2", "hitran-api==1.3.0.0"]
+
+[tool.uv.sources]
+orsia-foundations = { workspace = true }
+orsia-atmosphere = { workspace = true }
+orsia-geometry = { workspace = true }
+orsia-radiative = { workspace = true }
+orsia-spectroscopy = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.11.28,<0.12"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+source-include = ["diagrams/*.svg"]
+source-exclude = ["**/.DS_Store"]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "README.md" },
+    { file = "LICENSE" },
+    { file = "src/**/*.py" },
+    { file = "src/**/py.typed" },
+]

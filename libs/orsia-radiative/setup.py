@@ -1,26 +1,21 @@
-"""Build serial preparation and propagation; compilation failures are not hidden."""
+"""Build the native transfer kernels against the shared ForwardDiff header."""
 
 import sys
 
-from orsia_numerics import get_include
 from pybind11.setup_helpers import Pybind11Extension
 from setuptools import setup
 
+from orsia_foundations import get_include
+
 setup(
-    include_dirs=[get_include()],
     ext_modules=[
         Pybind11Extension(
-            "orsia_radiative.transfer.native.transfer_native",
-            ["src/orsia_radiative/transfer/native/transfer_native.cpp"],
+            "orsia_radiative._transfer",
+            ["src/orsia_radiative/native/transfer.cpp"],
+            include_dirs=[get_include()],
             depends=[
-                "src/orsia_radiative/transfer/native/orders_native.h",
-                "src/orsia_radiative/transfer/native/thermal_native.h",
-                "src/orsia_radiative/transfer/native/solar_tangent_native.h",
-                "src/orsia_radiative/transfer/native/solar_tangent_kernel.h",
-                "src/orsia_radiative/transfer/native/scattering_tangent_native.h",
-                "src/orsia_radiative/transfer/native/thermal_kernel.h",
-                "src/orsia_radiative/transfer/native/thermal_derivatives.h",
-                "src/orsia_radiative/transfer/native/tangent_bindings.h",
+                f"src/orsia_radiative/native/{name}.h"
+                for name in ("buffers", "products", "propagation", "solar")
             ],
             cxx_std=17,
             extra_compile_args=(
@@ -28,20 +23,6 @@ setup(
                 if sys.platform == "win32"
                 else ["-O3", "-fno-fast-math", "-ffp-contract=off"]
             ),
-        ),
-        Pybind11Extension(
-            "orsia_radiative.optics.absorption_native",
-            ["src/orsia_radiative/optics/absorption_native.cpp"],
-            depends=[
-                "src/orsia_radiative/optics/absorption_kernel.h",
-                "src/orsia_radiative/transfer/native/tangent_bindings.h",
-            ],
-            cxx_std=17,
-            extra_compile_args=(
-                ["/O2", "/fp:strict"]
-                if sys.platform == "win32"
-                else ["-O3", "-fno-fast-math", "-ffp-contract=off"]
-            ),
-        ),
-    ],
+        )
+    ]
 )

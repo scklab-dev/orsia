@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="452" height="368" viewBox="0 0 452 368" role="img" aria-describedby="reflection-description">
+  <desc id="reflection-description">Sunlight travels down to the surface and reflected light travels up to the observer. The column solver divides the vertical depth 0.30 by the solar and viewing cosines, 0.50 and 0.80.</desc>
+  <defs>
+    <g id="scene">
+      <path d="M20 136h364v50H20z" fill="#f1f5f9"/>
+      <path d="M20 186h364v50H20z" fill="#f8fafc"/>
+      <path d="M20 136h364M20 186h364" stroke="#b7c8d8"/>
+      <path d="M20 236h364v10H20z" fill="#e2e8f0"/>
+      <path d="M20 236h364" stroke="#475569" stroke-width="2"/>
+      <path d="M234 236v-70" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M60.8 136 234 236m-95.3-55h-13m13 0-6.5-11.3" stroke="#a34a13"/>
+        <path d="M234 236l75-100m-24.75 33-12.6 5.4m12.6-5.4-1.65 13.6" stroke="#075985"/>
+      </g>
+      <circle cx="234" cy="236" r="3.8" fill="#0f172a"/>
+      <g text-anchor="middle" font-size="17" font-weight="600">
+        <text x="60.8" y="122" fill="#a34a13">Sun</text>
+        <text x="309" y="122" fill="#075985">Observer</text>
+        <text x="234" y="264">Surface</text>
+      </g>
+    </g>
+  </defs>
+  <rect width="452" height="368" rx="16" fill="#f8fafc"/>
+  <g font-family="system-ui, sans-serif" fill="#0f172a">
+    <g transform="translate(24 20)">
+      <rect width="404" height="328" rx="12" fill="#ffffff" stroke="#94a3b8"/>
+      <g data-qa-block="column-heading">
+        <rect x="1" y="1" width="402" height="78" rx="11" fill="#e0f2fe"/>
+        <path d="M1 68h402v11H1z" fill="#e0f2fe"/>
+        <text x="20" y="33" font-size="23" font-weight="700" fill="#0c4a6e">Vertical column</text>
+        <text x="20" y="60" font-family="monospace" font-size="17">solar.radiance</text>
+      </g>
+      <use xlink:href="#scene"/>
+      <path d="M40 136h-9v100h9" fill="none" stroke="#475569" stroke-width="2"/>
+      <text x="43" y="207" font-size="16">Vertical depth</text>
+      <text x="43" y="227" font-size="18" font-weight="700">0.30</text>
+      <path d="M211.5 223a26 26 0 0 1 22.5-13m0 0a26 26 0 0 1 15.6 5.2" fill="none" stroke="#64748b" stroke-width="1.5"/>
+      <text x="20" y="290" font-size="17" font-weight="600">Divide by the zenith cosines</text>
+      <text x="20" y="312" font-size="17" fill="#a34a13">0.30 / 0.50 = 0.60</text>
+      <text x="212" y="312" font-size="17" fill="#075985">0.30 / 0.80 = 0.375</text>
+    </g>
+  </g>
+</svg>

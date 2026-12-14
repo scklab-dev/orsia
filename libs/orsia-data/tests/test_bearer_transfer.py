@@ -4,7 +4,12 @@ import io
 from urllib.request import Request
 
 import pytest
-from orsia_data import acquisition, download_bearer_file, download_cdse, download_earthdata
+
+from orsia_data.acquisition import transfer
+from orsia_data.acquisition.imagery import download_cdse, download_earthdata
+from orsia_data.acquisition.imagery.cdse import odata
+from orsia_data.acquisition.imagery.earthdata import cmr
+from orsia_data.acquisition.transfer import download_bearer_file
 
 
 class Response(io.BytesIO):
@@ -43,7 +48,7 @@ def test_bearer_download_and_redirect_policy(monkeypatch, tmp_path):
                 handler.redirect_request(initial, None, 302, "", {}, bad)
         return Opener()
 
-    monkeypatch.setattr(acquisition, "build_opener", build)
+    monkeypatch.setattr(transfer, "build_opener", build)
     path = download_bearer_file(
         "https://data.example/file",
         tmp_path / "out",
@@ -89,9 +94,6 @@ def test_invalid_bearer_before_io(tmp_path, token, hosts, url):
 
 
 def test_provider_token_paths(monkeypatch, tmp_path):
-    from orsia_data.services.cdse import odata
-    from orsia_data.services.earthdata import cmr
-
     calls = []
 
     def download(url, destination, **kwargs):

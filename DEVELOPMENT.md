@@ -1,125 +1,87 @@
-# Developing Orsia
+# Developing Orsia Next
 
-Use this reference for workspace setup, focused checks and the full software gate. The [root README](README.md) introduces the libraries and example choices. Run the commands below from the Orsia repository root.
+Run the commands in this guide from the Orsia Next workspace root. See the [root README](README.md) for the implemented library inventory.
 
-## Environment ownership
+## Environment
 
-| Configuration | Owns |
-| --- | --- |
-| [devbox.json](devbox.json) and [devbox.lock](devbox.lock) | Development tools and shell initialization. |
-| [.python-version](.python-version) | The CPython 3.14.3 free-threaded interpreter pin. |
-| [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock) | Workspace members, development dependencies, Python resolution and check configuration. |
-| `libs/*/pyproject.toml` | Each library's runtime and build requirements. |
+[Devbox](devbox.json) provides the command-line tools. [.python-version](.python-version) pins free-threaded CPython 3.14.3. [pyproject.toml](pyproject.toml) declares the workspace members and development tools, and [uv.lock](uv.lock) records their resolution. Each library declares its runtime requirements in its own `pyproject.toml`. Keep the declared launchers and locked resolution; use the workspace environment rather than host tools or a sibling environment. Update locks through the owning tool.
 
-The root is a non-package UV workspace. Its `.venv` belongs to this repository. Devbox pins Git, Just, ripgrep, UV, rustup, ecCodes and the gfortran/NetCDF Fortran tools for the optional MT_CKD comparison. `UV_PYTHON_PREFERENCE=only-managed` keeps host Python out of interpreter selection. Run recipes through Devbox to use those tools; preserve lockfiles unless a dependency change is intended.
+`devbox run -- just setup` provisions the pinned interpreter and synchronises the workspace's `.venv`. Setup can download tools and packages. For a provisioned environment, set `UV_NO_SYNC=1` to prevent `uv run` from synchronising it during checks. Set `UV_OFFLINE=1` to disable UV network access. Devbox limits common numerical libraries to one thread by default. Leave CPU capacity for other work when choosing build jobs, test workers and numerical-library threads. Keep benchmarks single-threaded when their protocol requires it.
 
-Prerequisite: Devbox with Nix configured. Setup installs the pinned Rust toolchain and interpreter, then synchronizes the locked workspace:
+## Commands
 
-```bash
-MAKEFLAGS=-j2 CARGO_BUILD_JOBS=2 CMAKE_BUILD_PARALLEL_LEVEL=2 UV_CONCURRENT_BUILDS=2 devbox run -- just setup
-```
-
-Setup can download tools and packages. `UV_NO_SYNC=1` preserves an already provisioned Python environment during `uv run` checks; it requires the selected dependencies to be installed. `UV_OFFLINE=1` additionally prevents UV network access. Neither variable disables network access inside application code or scientific backends. Data's product acquisition remains explicit; Geometry's native adapters can also acquire public auxiliaries.
-
-Ruff, Pyrefly, pytest, pytest-cov, Coverage.py, NumPy/SciPy and SASKTRAN2 are workspace development dependencies. Scientific distributions declare their own runtime requirements independently. SASKTRAN2 is a development/reference dependency and runs in separate worker processes using the same workspace interpreter; its imports stay outside the calling Orsia process.
-
-## Commands and arguments
-
-The [root justfile](justfile) owns lifecycle commands:
+Run recipes from the [root justfile](justfile) with `devbox run -- just <recipe>`.
 
 | Recipe | Purpose |
 | --- | --- |
-| `setup` | Install the pinned toolchain/interpreter and synchronize the workspace. |
+| `setup` | Install the pinned interpreter and synchronise the locked workspace. |
 | `fmt [paths...]` | Format Python files and apply lint fixes. |
 | `fmt-check [paths...]`, `lint [paths...]` | Check formatting or lint without changing source files. |
-| `typecheck [args...]` | Run Pyrefly with geospatial/HAPI import extras; default to the configured project. |
-| `test` | Run the split-process suite and aggregate/per-library coverage gates. |
-| `check` | Run formatting, lint, typing and the full test gate. |
-| `build` | Build all nine library distributions. |
-| `python <args...>` | Run an example or validation script in the locked workspace. |
-| `lock` | Resolve an intended dependency change with UV. |
-| `rebuild-native` | Reinstall the editable radiative extension after C++ changes. |
+| `typecheck [args...]` | Run Pyrefly on the configured workspace or pass explicit arguments. |
+| `complexity` | Compare per-function complexity with the reviewed baseline. |
+| `test [workers]` | Run the test suite with four worker processes by default and enforce aggregate and per-library coverage. |
+| `check` | Run formatting, lint, complexity, typing and the test suite. |
+| `build` | Build wheels and source distributions for all workspace libraries. |
+| `python <args...>` | Run Python in the locked workspace. |
+| `lock` | Update the UV lockfile after changing declared dependencies. |
 
-With no paths, formatting and lint recipes select `notebooks/support`, `tests`, `libs/*/src` and `libs/*/tests`. Arguments preserve shell quoting. Run parameterized recipes separately because trailing arguments belong to that recipe. For an existing environment:
-
-```bash
-UV_NO_SYNC=1 devbox run -- just fmt libs/orsia-inverse
-UV_NO_SYNC=1 devbox run -- just typecheck libs/orsia-inverse/src/orsia_inverse/nonlinear/map.py
-UV_NO_SYNC=1 devbox run -- just --justfile tests/justfile pytest tests/test_core_imports.py -k 'native or pinned'
-```
-
-[tests/justfile](tests/justfile) owns focused and opt-in tests. Its `pytest` recipe requires at least one argument, selects geospatial extras by default and disables coverage. Override the dependency set with `extra=atmosphere` before `pytest` when needed. Keep atmospheric/data-reader tests separate from numerical concurrency tests, as described in the [coverage policy](#test-coverage-policy).
-
-[notebooks/justfile](notebooks/justfile) owns preparation, execution and replay. The [notebook guide](notebooks/README.md) gives required inputs, acquisition effects and execution commands. Execution and replay use `--no-sync`; execution updates the canonical notebooks in place.
-
-List each command interface with:
+`check` uses the same four-worker default. For a sequential run with the same coverage gates, use `devbox run -- just test 0`. Use the [test justfile](tests/justfile) for a focused pytest run without coverage:
 
 ```bash
-devbox run -- just --list
-devbox run -- just --justfile tests/justfile --list
-devbox run -- just --justfile notebooks/justfile --list
+devbox run -- just --justfile tests/justfile pytest libs/orsia-foundations/tests
 ```
 
-Devbox starts `run` commands at the repository root. Retain the explicit `--justfile` path when launching a child interface from another directory. Inside a Devbox shell, `just` in `tests/` or `notebooks/` selects that directory's interface. Both child interfaces execute from the root and list recipes when no recipe is supplied. Paths passed to recipes remain root-relative.
+Use existing recipes for established workflows. For one-off work, use `devbox run -- <command>` with the project launcher when needed. Add a recipe only for a recurring operation or an explicitly requested maintained interface. Prefer parameters for variants of one workflow. Keep the inputs, settings, versions and commands needed to reproduce a retained result with its experiment or documentation.
 
-## Resource and platform controls
+## Native package checks on macOS
 
-Devbox defaults OpenMP, OpenBLAS, MKL and macOS Accelerate to one numerical-library thread. Leave capacity for other work when selecting worker counts. Bound native builds with `MAKEFLAGS=-j2`, `CARGO_BUILD_JOBS=2`, `CMAKE_BUILD_PARALLEL_LEVEL=2` and `UV_CONCURRENT_BUILDS=2`. Use `MPLBACKEND=Agg` for headless tests, including `check`, to avoid GUI backends in synthetic notebook checks.
+The ForwardDiff distribution check targets macOS arm64 with the pinned free-threaded interpreter. Foundations always includes the C++ extension. Build the Foundations wheel first. When building Radiative outside workspace resolution, place the Foundations wheel in the build resolver's local `--find-links` directory and use `uv build --no-sources`. The Radiative compiler must include `orsia_foundations/forwarddiff.h` from the installed Foundations wheel.
 
-The [Numerics executor](libs/orsia-numerics/docs/execution.md#explicit-cpu-execution) requires supported native thread controls: pthreads OpenBLAS or Apple Accelerate BLAS/LAPACK with the public macOS 15+ APIs, plus one optional OpenMP runtime. It uses Linux affinity when both affinity APIs are available; otherwise construction emits `RuntimeWarning` and workers run without pinning, including on macOS. Common executor tests simulate affinity and native controls where needed. Numerical integration tests also exercise unpinned execution with real NumPy/SciPy. On macOS with Accelerate loaded, a dedicated test checks worker-local BLAS/LAPACK modes and unchanged caller settings. Real pinning/OpenMP integration tests require Linux and are skipped on macOS. Notebook runtime records use `affinity: null` when the operating system lacks an affinity API.
+Install the wheels in a new virtual environment outside the workspace with binary-only installation of Foundations. Leave `PYTHON_GIL` unset. Check that the environment contains no `orsia-numerics`, then import `orsia_foundations` and verify that it has not loaded `orsia_foundations.forwarddiff`. Import ForwardDiff and the Radiative extension and check that the GIL remains disabled. Compare values and block Jacobians with the analytic references in the ForwardDiff tests for both precisions. Run numerical calls sequentially and with multiple workers; the import check alone does not test concurrent calls. A wheel tag describes claimed compatibility, not execution evidence on every macOS version covered by the tag.
 
-GIL checks run in fresh processes after relevant native imports. Leave `PYTHON_GIL` unset: forced-off overrides invalidate those checks. Import success and a disabled GIL leave concurrent native-library safety unqualified. Applications own pool lifetimes, task decomposition, stable shared inputs and disjoint writable outputs.
+## Five-band radiance comparison
 
-### Native builds
+The [ERA5/HITRAN notebook](notebooks/era5_hitran_sasktran2_five_bands.ipynb) compares top-of-atmosphere radiances from Next and SASKTRAN2. SASKTRAN2 and the notebook tools belong only to the root `dev` group. The notebook runs SASKTRAN2 in a separate process of the same workspace interpreter. On free-threaded macOS the source build uses the Rust nightly installed by `just setup`. The reference extension can enable the GIL in its own process; leave `PYTHON_GIL` unset.
 
-The pinned SASKTRAN2 development dependency requires Rust `nightly-2025-10-24` for its source build. Setup installs the toolchain into repository-local `.devbox/rustup` and `.devbox/cargo`. UV builds SASKTRAN2 in the shared free-threaded environment. Reference workers record GIL state after imports; process isolation contains import effects but leaves backend thread safety unqualified.
+Both ERA5/HITRAN notebooks read local data only. Follow the [input preparation and verification instructions](notebooks/README.md#atmospheric-inputs) before execution. `ORSIA_FIVE_BAND_INPUTS` selects the prepared directory and defaults to `outputs/` in this workspace. Once the files are ready, execution needs no provider credentials, earlier Python environment or cached radiances. See [provenance and attribution](notebooks/README.md#provenance-and-attribution) before reusing the figures.
 
-The radiative extension uses C++17 and pybind11. Its package declares isolated build requirements; the workspace lock also pins pybind11 for development. The Devbox initialization hook appends `-mtls-dialect=gnu` to `CXXFLAGS` on Linux x86-64, preserving existing flags. This Linux GCC TLS workaround leaves macOS and Linux arm64 flags unchanged and stays outside the package's numerical compiler policy. Use `rebuild-native` after C++ changes; it changes the environment by reinstalling `orsia-radiative`.
-
-## Focused and optional tests
-
-Run only the scopes needed for the changed behavior during development. The full `test`/`check` commands retain the repository-wide gates.
-
-| Recipe in `tests/justfile` | Scope and prerequisites |
-| --- | --- |
-| `pytest <args...>` | Explicit test selection; coverage disabled. Keep reader and numerical concurrency scopes separate. |
-| `test-hitran-api` | Optional HAPI with intercepted synthetic HTTP bytes. |
-| `test-atmosphere-backends` | Generated-file reader checks with atmosphere extras and Devbox ecCodes. |
-| `test-orbital [args...]` | Native Geometry/Instruments checks using existing DE421/EOP files in `outputs/geometry-auxiliaries`, with acquisition disabled. Missing fixtures fail. |
-| `test-instrument-characterization` | Opt-in synthetic refinement/statistics and Linux `/proc`-based 30 s / 512 MiB resource checks. |
-
-For mocked orbital acquisition, use `SATKIT_OFFLINE=1 UV_NO_SYNC=1 devbox run -- just --justfile tests/justfile pytest libs/orsia-data/tests/test_orbits.py libs/orsia-data/tests/test_space_track.py`. Geometry's ordinary SatKit auxiliary acquisition remains available outside the fixed offline recipe. Native resource and scientific evidence limits are in the [Geometry contract](libs/orsia-geometry/docs/geometry.md#resources-provider-boundary-and-execution).
-
-### Documentation checks
-
-Run the existing guide suite after changes to introductory examples or links:
+From the Next workspace root, run the locked development kernel:
 
 ```bash
-MPLBACKEND=Agg UV_NO_SYNC=1 devbox run -- just --justfile tests/justfile pytest tests/test_library_guides.py
+devbox run -- just setup
+MPLBACKEND=module://matplotlib_inline.backend_inline devbox run -- uv run --locked --all-packages jupyter execute --inplace --timeout=1800 notebooks/era5_hitran_sasktran2_five_bands.ipynb
 ```
 
-The suite checks local links and anchors in the root README, this development reference, library READMEs and package-local thematic guides. It executes selected Python examples with sockets blocked. Geometry's README requires native auxiliaries and is checked separately with `devbox run -- just --justfile tests/justfile test-orbital -k readme -s`. Numerics' example executes without pinning and emits a warning when an affinity API is unavailable. These checks cover documentation/software contracts; live providers, scientific accuracy and native thread safety have separate qualification requirements.
+This updates the notebook figures and timing table in place. Its [scenario](notebooks/data/five-band.json) uses 201 points per band, 32 reference streams and 32 interior nodes per physical layer. For a smoke test, prefix the second command with `ORSIA_FIVE_BAND_QUICK=1` and omit `--inplace` to preserve the full-resolution results. The reduced reference uses 9 points, 8 streams, 4 interior nodes and one warm timing per band. Neither mode establishes physical accuracy or equal-accuracy performance.
 
-Library-source Ruff rules check module/class/function documentation, selected layout, existing Google-style `Args` completeness and explicitly selected preview return/yield/exception rules. [pyproject.toml](pyproject.toml) lists the exact rule codes. Human review covers missing argument sections, field/parameter meanings, units, ownership, semantic accuracy and exceptions raised by callees. Tests and notebook companions retain code lint without library docstring requirements.
+## SWIR spectral response and band radiance
 
-## Test coverage policy
+The [instrument notebook](notebooks/era5_hitran_instrument_responses.ipynb) uses the same prepared input directory as the five-band comparison. It recomputes the 1645–1655 nm radiance spectrum and predicts how a wide filter and an eight-band mosaic convert it to mean photoelectrons and then to equivalent band radiances. Both cameras receive the same input. A second input adds a synthetic absorption at 1649 nm so the notebook can measure its remaining contrast in each band. The appendix simulates noisy reads and compares native ground footprints in a separate Toulouse scan. Both experiments evaluate the optical pose directly in ITRF and run without an orbit provider or cached legacy radiances.
 
-Run the full software gate in the existing environment with:
+After `setup`, run from the workspace root:
 
 ```bash
-MPLBACKEND=Agg UV_NO_SYNC=1 devbox run -- just check
+MPLBACKEND=module://matplotlib_inline.backend_inline devbox run -- uv run --locked --all-packages jupyter execute --timeout=1800 notebooks/era5_hitran_instrument_responses.ipynb
 ```
 
-`test` runs two pytest processes in the same `.venv` to isolate optional native-import effects. The first excludes `libs/orsia-data/tests` and `tests/test_five_band_notebook.py`; the second runs those scopes and appends coverage. Some synthetic fixtures import xarray/cftime and enable the GIL during collection, so this separation preserves meaningful numerical and concurrency checks. Atmospheric readers defer their direct SciPy/h5netcdf/ecCodes imports. xarray remains a workspace dependency for preparation, fixtures and SASKTRAN2.
+Add `--inplace` to retain the plots and tables from the full run. For an execution check, set `ORSIA_INSTRUMENT_QUICK=1` and omit `--inplace` to preserve the full results. Quick mode uses 21 atmospheric spectral points and only one mosaic read per band, so its coverage differs from the [full Toulouse scan](libs/orsia-observations/README.md#check-coverage-of-a-ground-line).
 
-The first pytest process resets prior coverage. The second enforces the aggregate threshold, then separate reports enforce each library's threshold. [pyproject.toml](pyproject.toml) requires at least 90% combined statement-and-branch coverage overall and independently in each of the nine libraries. The percentage combines executed statements and branch destinations in a single threshold. Every module under the library `src/` trees contributes, including unimported modules. Tests and development scripts are outside that denominator; no project-specific coverage omissions or exclusion pragmas are configured.
+The main experiment checks flat-reference calibration and compares the integral of each plotted spectrum–response product with the native charge prediction. The appendix checks read counts, calibration, geolocation, footprint union areas and coverage fractions. It maps the area of each ground line observed in all eight bands after seven, eight and nine frames. The full run checks the fractions after frames 8 and 9 against a local tangent-plane calculation. These checks do not qualify the models against flight data.
 
-Reuse existing checks, add cases for uncovered risks or explicit requirements, and report the exact scope run. Software coverage measures execution; instrument agreement, retrieval performance and engineering feasibility need their own evidence.
+## Test and coverage policy
 
-## Local artifacts and contribution scope
+The test suite requires at least 90% combined statement and branch coverage across library sources and separately for each implemented library. The denominator includes all modules in the configured library `src/` directories. It excludes tests and development scripts.
 
-Maintained notebooks keep preparation, display, reference-cache and replay helpers in [notebooks/support](notebooks/support/README.md). Tests and fixtures live in `tests/` and `libs/*/tests/`. Package-local `docs/` directories own detailed scientific contracts and editable diagrams. The workspace design SVG lives in [assets/architecture.svg](assets/architecture.svg).
+Leave `PYTHON_GIL` unset during checks. The import test loads each library in a separate fresh process and verifies that the import leaves the GIL disabled. This verifies import behaviour. Numerical tests compare calculations with reference values and invariants; thread safety needs its own evidence. When checking package installation, test the installed packages independently of workspace resolution.
 
-Ignored `outputs/` holds local inputs, original provider bytes, notebook/reference caches, execution receipts and replay baselines. Preserve inputs and receipt lineage needed for replay. Regenerable plots and caches can be removed when their documented workflow can recreate them. Treat other retained local work as owned by its author; credentials and copyrighted raw products stay outside version control.
+## Function complexity
 
-Keep contributions scoped to the intended change and preserve unrelated work. Use the library guides, public contracts and maintained tests to assess behavior. Keep credentials, acquired provider data, caches, generated outputs and macOS `.DS_Store` files outside version control.
+[The complexity checker](scripts/check_complexity.py) uses the locked Lizard version to scan the roots in [pyproject.toml](pyproject.toml). It checks cyclomatic complexity (limit 20), non-comment lines (limit 150) and parameters (limit 8) for each function. The [baseline](tests/complexity-baseline.json) records parameter-count allowances for three Data entry points. These allowances preserve distinct provider selection fields, transfer controls, and injectable Space-Track transport and clocks. The line cross-section evaluator has an allowance for the explicit `line_convention` keyword, which preserves the existing call signature and keeps the continuum convention separate from the line profile and atmospheric state. The baseline grants no control-flow or size allowance. Use `devbox run -- just python scripts/check_complexity.py --report` to inspect the current inventory. When adding or modifying functions, review any new violations and run `devbox run -- just complexity`. This check leaves the baseline unchanged.
+
+The `OpticalInstrument.transmittance` allowance covers eight explicit arguments plus `self` in the protocol and its implementations. The signature names the entrance optics, FPA and pixel separately from the sample coordinates and evaluation controls.
+
+The `readout.simulate_reads` allowance keeps the eight inputs of the standalone simulator and separates the reusable thermal model from the acquisition temperatures. Both are keyword-only. The configured `Acquisition.simulate_reads` method reuses the optical setup and stays within the standard limit.
+
+The `NumericalPropagator` constructor allowance covers eight explicit arguments plus `self`. The keyword arguments keep the EGM96 truncation, independent third-body forces and error tolerances explicit without exposing SatKit settings.
+
+The `orsia_inverse.fit.fit_state` parameter-count allowance preserves the separate public controls for state-step, cost and gradient stopping; the evaluation budget; covariance conditioning; the optional prior; and the two rank thresholds. These controls have different numerical effects and no other complexity limit is relaxed.

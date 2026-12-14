@@ -1,17 +1,17 @@
 # Source manifest
 
-## Source and selection
+## Public revision
 
-This delivery selects tracked files from Orsia development commit `b6bbf52500b8bc5ea038ed63e9af216578acdbbf`. It updates public commit `c2ef820a22293ae37e741f0c1d1d6e6fef94825f` on the existing public branch, retaining the public licensing, provenance and documentation adaptations. Development Git history remains outside the delivery.
+Orsia Next replaces the [nine-library workspace](https://github.com/scklab-dev/orsia/tree/2e343b8c30d8cb8ecdadfa05f4d7703af0a86e5b) on the same public branch. The [upgrade notes](README.md#upgrading-from-the-nine-library-workspace) describe the main import changes. Use the Git revision to identify the source because several package versions are unchanged.
 
-- The nine complete library trees are Geometry, Numerics, Uncertainty, Radiative, Data, Instruments, Inverse, Dispersion and Scene. Each tree contains its metadata, source, tests, fixtures and maintained guides. Native C++ sources and shared headers are included.
-- Workspace configuration and dependency locks, root tests, examples, validation scripts, architecture assets, four executed notebooks, notebook support modules, recipes and scenario JSON files are included. Locks retain their source bytes; delivery preparation does not resolve dependencies.
-- The root and all nine distributions include the unchanged Apache License, Version 2.0 text. All ten project metadata files declare `Apache-2.0`. The notebook provenance and attribution text from the preceding public snapshot is retained.
-- Contributor documentation is self-contained. The migration guide describes public responsibilities and maintained checks without requiring the private design or development commit history. Its historical verification record remains distinct from current delivery checks.
-- Current CDS credential handling reads the ignored repository-root `.env`, disables interpolation and gives environment values precedence. Missing settings allow the CDS client's own configuration defaults. Current credential tests supersede the older public-only fail-fast tests. The public-only replay/saved-output portability tests remain and cover all four notebooks.
-- The instrument notebook has one saved stdout path shortened to a repository-relative path. Code cells, scientific arrays, embedded images, execution counts and metadata retain the selected source values. Delivery preparation does not rerun the provider-dependent notebooks.
-- `.agents/`, `AGENTS.md` and `.DS_Store` are excluded and ignored at any directory depth. Credentials, private provider inputs, caches, generated execution archives and development Git history remain local. Ignore rules supplement the explicit tracked-source selection; they do not remove previously committed files.
+## Contents
+
+- The [workspace manifest](pyproject.toml) lists the twelve libraries. The source includes their Python modules, native sources, headers, package metadata, tests and guides.
+- The workspace includes the interpreter pin, Devbox and UV lockfiles, recipes, validation scripts, integration tests and diagrams. See the [development guide](DEVELOPMENT.md) for installation and checks.
+- The [three notebooks](notebooks/README.md) include their saved outputs, support modules and the five-band scenario. The input preparation recipes remain available in the previous public revision.
+
+This selection excludes development history, local contributor tools, a transfer benchmark that requires unpublished kernels, credentials, provider files, environments, caches and build products.
 
 ## License and scope
 
-The owner reviewed the initial selected file set and confirmed Apache-2.0 for its library sources, tests, synthetic fixtures, diagrams and documentation. The publication owner confirms rights and applicable attributions for the historical saved figures in the included complete notebooks. The repository's Apache-2.0 declaration covers Orsia-authored notebook sources and figures; provider inputs used to produce embedded graphics retain their own terms and attribution requirements. The [notebook provenance guide](notebooks/README.md#provenance-and-attribution) identifies ERA5, HITRAN and Space-Track inputs and records the `current` edition label for HITRAN. Redistribution of separately acquired provider data follows the applicable provider terms. Scientific validation of instrument-space agreement, retrieval performance and engineering feasibility is a separate activity.
+The root and all twelve libraries include the [Apache License, Version 2.0](LICENSE) and declare `Apache-2.0` in their project metadata. The [notebook guide](notebooks/README.md#provenance-and-attribution) identifies the external inputs and their attributions. Software checks and notebook runs do not establish instrument performance or retrieval accuracy.

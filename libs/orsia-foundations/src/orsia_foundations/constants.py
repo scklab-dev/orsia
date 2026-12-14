@@ -1,0 +1,14 @@
+"""Shared SI constants and adopted dry-air and water molar masses.
+
+The second radiation constant uses cm K for wavenumber expressed in cm-1.
+"""
+
+AVOGADRO_MOL1 = 6.02214076e23
+BOLTZMANN_J_K = 1.380649e-23
+PLANCK_J_S = 6.62607015e-34
+LIGHT_SPEED_M_S = 299792458.0
+SECOND_RADIATION_CONSTANT_CM_K = 100 * PLANCK_J_S * LIGHT_SPEED_M_S / BOLTZMANN_J_K
+GAS_CONSTANT_J_MOL_K = AVOGADRO_MOL1 * BOLTZMANN_J_K
+MOLAR_MASS_DRY_AIR_KG_MOL = 0.0289647
+MOLAR_MASS_WATER_KG_MOL = 0.01801528
+NM_PER_CM = 1e7

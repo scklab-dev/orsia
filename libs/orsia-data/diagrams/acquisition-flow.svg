@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="406" viewBox="0 0 736 406" role="img" aria-describedby="flow-description">
+  <desc id="flow-description">Acquire a product with Orsia Data or reuse files already on disk. Both paths lead to local native files. Keep any acquisition receipt with the files. Orsia Data decodes or samples supported formats locally.</desc>
+  <rect width="736" height="406" rx="16" fill="#f8fafc"/>
+  <g fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M184 119v37m-7-7 7 7 7-7"/>
+    <path d="M552 119v37m-7-7 7 7 7-7"/>
+    <path d="M368 251v37m-7-7 7 7 7-7"/>
+  </g>
+  <g font-family="system-ui, sans-serif" text-anchor="middle">
+    <g data-qa-block="acquisition">
+      <rect x="24" y="20" width="320" height="99" rx="12" fill="#e0f2fe" stroke="#5285a1"/>
+      <text x="184" y="54" fill="#0c4a6e" font-size="23" font-weight="700">Acquire with Orsia Data</text>
+      <text x="184" y="80" fill="#334155" font-size="17">Discover products when needed</text>
+      <text x="184" y="102" fill="#334155" font-size="17">Transfer the selected product</text>
+    </g>
+    <g data-qa-block="reuse">
+      <rect x="392" y="20" width="320" height="99" rx="12" fill="#ffffff" stroke="#94a3b8"/>
+      <text x="552" y="54" fill="#0f172a" font-size="23" font-weight="700">Reuse local files</text>
+      <text x="552" y="80" fill="#334155" font-size="17">Skip discovery and transfer</text>
+    </g>
+    <g data-qa-block="local-files">
+      <rect x="124" y="163" width="488" height="88" rx="12" fill="#ffffff" stroke="#94a3b8"/>
+      <text x="368" y="200" fill="#0f172a" font-size="23" font-weight="700">Local native files</text>
+      <text x="368" y="227" fill="#334155" font-size="17">Keep any acquisition receipt with the files</text>
+    </g>
+    <g data-qa-block="local-readers">
+      <rect x="124" y="295" width="488" height="88" rx="12" fill="#ccfbf1" stroke="#4a8b82"/>
+      <text x="368" y="332" fill="#134e4a" font-size="23" font-weight="700">Orsia Data readers</text>
+      <text x="368" y="359" fill="#334155" font-size="17">Decode or sample supported formats locally</text>
+    </g>
+  </g>
+</svg>

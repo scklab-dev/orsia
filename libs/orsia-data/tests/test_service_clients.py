@@ -6,11 +6,12 @@ from datetime import UTC, datetime
 from urllib.parse import parse_qs
 
 import pytest
-from orsia_data.http import JsonSession
-from orsia_data.services.cdse import CdseAuth, CdseClient
-from orsia_data.services.cdse import client as cdse_client
-from orsia_data.services.earthdata import EarthdataAuth, EarthdataClient
-from orsia_data.services.earthdata import client as earthdata_client
+
+from orsia_data.acquisition.http import JsonSession
+from orsia_data.acquisition.imagery import CdseAuth, CdseClient, EarthdataAuth, EarthdataClient
+from orsia_data.acquisition.imagery.cdse import auth as cdse_auth
+from orsia_data.acquisition.imagery.cdse import client as cdse_client
+from orsia_data.acquisition.imagery.earthdata import client as earthdata_client
 
 
 def transport(replies, calls):
@@ -126,16 +127,15 @@ def test_invalid_login_and_owned_auth_session(monkeypatch):
             CdseAuth.login(username, password)
     with pytest.raises(ValueError):
         CdseAuth.login("a", "b", refresh_margin_s=-1)
-    from orsia_data.services.cdse import auth as module
 
     owned = transport([{"access_token": "one", "expires_in": 60}], [])
-    monkeypatch.setattr(module, "JsonSession", lambda **kw: owned)
+    monkeypatch.setattr(cdse_auth, "JsonSession", lambda **kw: owned)
     with CdseAuth.login("user", "password") as auth:
         assert auth.get_token() == "one"
     with pytest.raises(RuntimeError, match="closed"):
         owned.request("https://example.test")
     failed = transport([ValueError("failure")], [])
-    monkeypatch.setattr(module, "JsonSession", lambda **kw: failed)
+    monkeypatch.setattr(cdse_auth, "JsonSession", lambda **kw: failed)
     with pytest.raises(RuntimeError):
         CdseAuth.login("user", "password")
     with pytest.raises(RuntimeError, match="closed"):

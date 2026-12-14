@@ -1,66 +1,53 @@
-"""Materialise directional spectral radiance with explicit spectral and viewing support.
-
-Values retain their evaluated grid, local geometry and independent writable
-snapshots. Transfer diagnostics and input lineage belong to the producing calculation.
-"""
-
-from __future__ import annotations
+"""Associate spectral energy radiance with its coordinate and sampling."""
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
-from numpy.typing import NDArray
 
-from orsia_radiative.geometry import ObservationGeometry
-from orsia_radiative.spectral.grid import SpectralGrid, require_wavenumber_grid
+from orsia_foundations import forwarddiff as fd
+from orsia_foundations.grid import convert_spectral_grid
+from orsia_foundations.precision import Float, FloatArray
+
+from .transfer_inputs import primal, validate_transfer_values
+
+if TYPE_CHECKING:
+    from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
 
 
 @dataclass(frozen=True, eq=False)
-class Radiance:
-    """Directional spectral radiance at one evaluated local observation geometry.
-
-    ``values`` are W m-2 sr-1 per declared spectral coordinate (nm or cm-1).
-    The public contract
-    supports directional, unpolarised radiance with an explicit local geometry;
-    it does not represent an angular field, a detector realisation or covariance.
-    It deliberately contains no transfer-method identity, source provenance,
-    component decomposition or diagnostic arrays. Those are calculation-local
-    products and may be returned separately by a calculation that needs them.
-    No spatial footprint or time interval is supplied; acquisition callers must
-    establish those supports themselves.
-    Axis retains immutable support, shared when already safely immutable. Values
-    are independent writable float64 copies with shape (n_points,).
+class SpectralRadiance[P: Float]:
+    """Spectral energy radiance sampled on a fixed spectral grid.
 
     Attributes:
-        grid: Evaluated point grid in nm or cm-1, defining the density measure.
-        values: Owned (points,) directional radiance in W m-2 sr-1 per grid coordinate.
-        geometry: Local outgoing observation direction of this radiance.
+        grid: Vacuum wavelength in nm or wavenumber in cm-1, including any gaps.
+        density: (point,) or (path, point) in W m-2 sr-1 per unit of the grid.
+            A Dual appends an axis of directional derivatives. This record borrows
+            the supplied density; transfer functions provide fresh results.
     """
 
-    grid: SpectralGrid
-    values: NDArray[np.float64]
-    geometry: ObservationGeometry
-    __hash__ = None
+    grid: SpectralGrid[P]
+    density: FloatArray[P] | fd.Dual[P]
 
     def __post_init__(self) -> None:
-        if self.values.shape != (self.grid.points.size,):
-            raise ValueError("radiance values must match the spectral axis")
-        if not np.all(np.isfinite(self.values)) or np.any(self.values < 0):
-            raise ValueError("radiance values must be finite and nonnegative")
-        object.__setattr__(self, "values", np.copy(self.values))
+        shape = primal(self.density).shape
+        if len(shape) not in (1, 2) or shape[-1] != self.grid.points.size:
+            raise ValueError("radiance density must be (point,) or (path, point) on its grid")
+        validate_transfer_values(self.grid.points, self.density, shape, "radiance density")
 
-    @property
-    def wavenumbers_cm1(self) -> NDArray[np.float64]:
-        """Expose cm-1 samples when the radiance already uses that coordinate.
+    def to_coordinate(self, coordinate: SpectralCoordinate) -> SpectralRadiance[P]:
+        """Convert to a reciprocal spectral coordinate without interpolating.
+
+        Args:
+            coordinate: Target coordinate for both values and directions.
 
         Returns:
-            Borrowed read-only (points,) wavenumbers in cm-1.
-
-        Raises:
-            ValueError: The record uses nm; convert grid and density explicitly.
+            Radiance on the converted grid with densities scaled by the absolute
+            coordinate Jacobian. Sampling gaps and the input dtype are preserved.
         """
-        require_wavenumber_grid(self.grid)
-        return self.grid.points
-
-
-__all__ = ["Radiance"]
+        target = convert_spectral_grid(self.grid, coordinate)
+        if target is self.grid:
+            return self
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            factor = self.grid.points[::-1] / target.points
+            return SpectralRadiance(target, self.density[..., ::-1] * factor)

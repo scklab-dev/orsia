@@ -1,83 +1,132 @@
 # Orsia Radiative
 
-`orsia-radiative` composes materialised atmospheric state, spectroscopy and optical properties into reflected-solar or non-scattering LTE thermal radiance. It provides isolated Lorentz/Voigt lines, fixed cross sections, water continuum, explicit Rayleigh/Henyey-Greenstein aerosol roles and experimental fixed-order solar scattering. Explicit analytical tangents cover fixed-cross-section column absorption, solar transfer and LTE thermal transfer. Numerical calls use in-memory inputs without files or providers.
+Orsia Radiative turns atmospheric optical depths and surface properties into spectra for instrument simulation. It computes direct solar reflection, scattered solar radiance and absorption-only thermal emission. The transfer calculations use in-memory inputs. The [source guide](src/orsia_radiative/README.md) follows the solar and thermal calculations from the Python calls to the C++ kernels.
 
-## Architecture
+Use one vertical atmospheric profile for each surface point. The plane-parallel approximation treats each layer as horizontally uniform around that point. Sunlight and reflected light cross the same layers, but travel different distances when the solar and viewing zenith angles differ. Supply **vertical optical depths** to `AtmosphericOptics`; the solver applies the angular correction.
 
-![Caller-supplied state and tangent seeds feed optical and solar or thermal calculations; native tangent kernels use shared Numerics headers.](docs/diagrams/architecture.svg)
+In the [Orsia Next development environment](../../DEVELOPMENT.md#environment), copy any block to `example.py` and run `devbox run -- just python example.py` from the repository root. Each example uses synthetic inputs, requires no data files and prints radiance in W m⁻² sr⁻¹ nm⁻¹ at two wavelengths.
 
-Solid arrows show selected value flow; dashed arrows show native tangent kernels using Numerics headers. The caller supplies scene, spectral support and illumination to the selected transfer family. Tangents cover fixed-cross-section column absorption, solar constituents and non-scattering LTE; physical derivative formulas remain in Radiative. [Full-size SVG](docs/diagrams/architecture.svg) · [Editable Draw.io source](docs/diagrams/architecture.drawio).
+## Direct solar reflection
 
-## Minimal solar example
+![The same vertical optical depth of 0.30 gives depths of 0.60 for the sunlight and 0.375 for the reflected light.](direct-reflection-paths.svg)
 
-Run the example with this distribution and its dependencies installed, or in the [Orsia development environment](../../README.md#development-environment). A synthetic transparent layer and normal illumination recover Lambertian reflection on a two-point grid.
+Build a two-layer column from vertical molecular amounts and aligned cross sections for one gas. The rows run from the surface upward. `layer_absorption_optical_depth` sums amount times cross section over the gas axis. The column solver then divides the summed vertical depth by the respective zenith cosine for each path.
 
 ```python
 import numpy as np
-from orsia_radiative import LayerAtmosphere, ObservationGeometry, ColumnScene, SpectralIrradiance, SurfaceState, atmospheric_optics, solar_source, wavenumber_grid
-from orsia_radiative.transfer import solar
 
-grid = wavenumber_grid(np.array([800.0, 1000.0]))  # cm-1 point samples
-atmosphere = LayerAtmosphere(
-    np.array([0.0, 1000.0]),
-    np.array([100000.0, 90000.0]),
-    np.array([95000.0]),
-    np.array([285.0]),
-    np.array([2.0e29]),
-    np.array([1.9e29]),
-    np.array([1.0e28]),
+from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
+from orsia_radiative.absorption import layer_absorption_optical_depth
+from orsia_radiative.column import AtmosphericOptics
+from orsia_radiative.solar import SolarAngles, radiance
+
+dtype = np.float64
+grid = SpectralGrid(SpectralCoordinate.WAVELENGTH_NM, np.array([1600, 1650], dtype=dtype))
+amounts = np.array([[8e23], [2e23]], dtype=dtype)  # (layer, gas), molecules/m²
+# (layer, gas, point), m²/molecule
+cross_sections = np.array([[[5e-26, 3e-25]], [[5e-26, 3e-25]]], dtype=dtype)
+optics = AtmosphericOptics(
+    grid, absorption_depth=layer_absorption_optical_depth(amounts, cross_sections)
 )
-surface = SurfaceState(grid, reflectance=np.array([0.1, 0.2]))
-scene = ColumnScene(atmosphere, surface, ObservationGeometry(0.0))
-source = solar_source(SpectralIrradiance(grid, np.array([1.0, 2.0])), direction=(0.0, 0.0))
-optics = atmospheric_optics(atmosphere, grid)
-result = solar.reflected_radiance(
-    scene,
-    source=source,
-    optics=optics,
-    max_order=0,
-    delta_m_moments=None,
+
+light = radiance(
+    optics,
+    irradiance=np.array([0.30, 0.28], dtype=dtype),  # beam-normal, W m⁻² nm⁻¹
+    surface_reflectance=np.array([0.25, 0.30], dtype=dtype),
+    angles=SolarAngles(60, 36.86989764584402, 0),
 )
-np.testing.assert_allclose(result.values, surface.reflectance * source.irradiance.values / np.pi)
-print(np.round(result.values, 6).tolist())
+print(light.density.round(6))  # (point,)
 ```
 
-Expected output: `[0.031831, 0.127324]`, in W m-2 sr-1 per (cm-1). The two samples illustrate the analytic limit; they do not resolve a real spectrum.
+The example gives `0.010146` and `0.005043` W m⁻² sr⁻¹ nm⁻¹. At 1650 nm the total vertical depth is 0.30. The sunlight crosses a depth of `0.30 / 0.50` before reflection and the reflected light crosses `0.30 / 0.80` on its way to the observer. The direct radiance is the beam-normal irradiance times the solar zenith cosine, the Lambertian reflectance divided by π, and the exponential attenuation over both legs. Use `irradiance.solar_distance_scale` first if the irradiance is at a reference distance.
 
-## Physical conventions and limits
+## Scalar solar scattering in a column
 
-- Spectral points are positive, increasing float64 samples. `Radiance`, `SpectralIrradiance` and fixed layer cross-section tables accept nm or cm-1; column transfer retains its cm-1 contract. Coverage domains, coordinate conversion and spectral-density Jacobians are explicit. Grid spacing and instrumental resolution are distinct.
-- Atmospheric layers run bottom to top: height boundaries [m], pressure [Pa], temperature [K] and molecular columns [molecules/m2]. Optical depths have axes `(layer, point)`.
-- Evaluated physical fields own writable copies; reusable line/laboratory references and spectral coordinates own read-only snapshots. Keep shared inputs stable during calls and recompute affected spectroscopy after state changes. Freshness checks require separately retained evaluation atmospheres.
-- Solar geometry is local plane-parallel. Relative azimuth uses incoming photon propagation to outgoing view; use the [angular contract](docs/transfer.md#angular-contract-and-outward-ray-conversion) when adapting outward rays.
-- [Cross-section optical-depth arrays](docs/spectroscopy.md#cross-section-optical-depth-arrays) provide `cross_section_optical_depth` and `cross_section_optical_depth_tangent` from the package root or `optics.cross_sections`. They compute direct depth or fused value/column tangents at fixed cross sections, independently of spectroscopy objects.
-- [Analytical solar tangents](docs/transfer.md#solar-sos-constituent-tangents) cover absorption, Rayleigh and Henyey-Greenstein (HG) aerosol extinction/scattering depth, asymmetry and Lambertian reflectance, including fixed-order successive orders of scattering (SOS) and Delta-M. `solar.reflected_radiance_tangent` defaults to `max_order=0`; set it explicitly for scattering. The value-only `solar.reflected_radiance` and order-resolved `orders.scattering_orders_tangent` default to two orders. The required `optical_depth_tangent` seeds absorption only; optional constituent seeds supply Rayleigh and aerosol directions separately.
-- [LTE thermal tangents](docs/transfer.md#lte-thermal-tangents) cover total absorption depth, layer and surface temperatures, and spectral emissivity. All transfer tangent direction axes are last, float64, with arbitrary runtime direction count, including zero; illumination, geometry and numerical controls stay fixed.
-- Solar scattering requires separate order, angular and vertical convergence checks. LTE thermal transfer rejects nonzero scattering. Clouds, ice and a combined solar/thermal call are outside scope.
+Pass Rayleigh scattering separately from absorption. `solar.radiance` sums all orders through `max_order`. For convergence checks, `solar.scattering_orders` returns the separate contributions. Row zero is the attenuated direct surface reflection. Later rows include light scattered into the view and the surface reflection of the corresponding diffuse downwelling flux.
 
-## Read next
+```python
+import numpy as np
 
-- [Physical spectral bands](docs/bands-and-cubes.md): normalized spectral responses, ground `(y,x,band)` products, coverage and NaN validity.
-- [Physical state and spectra](docs/state-and-spectra.md): source responsibilities, density conversion, support, ownership and freshness.
-- [Atmospheric columns](docs/columns.md): hydrostatic construction, [log-linear level paths](docs/columns.md#level-atmospheres-and-column-integrals) with endpoint-product water continuum, and native-profile composition.
-- [Spatial scenes and terrain/path contracts](../../docs/spatial-scenes.md): partial height-layer retention, separate path optics, direct Lambertian slant-depth transfer and detector Jacobians.
-- [Spectroscopy and optics](docs/spectroscopy.md): reusable line/laboratory references, explicit evaluation, detailed tables and continuum.
-- [Transfer reference](docs/transfer.md): solar/LTE APIs, executable examples, Delta-M and evidence limits.
-- [Native execution](docs/native-execution.md): implementation details and precision contracts.
+from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
+from orsia_radiative.column import AtmosphericOptics
+from orsia_radiative.solar import ScatteringDiscretization, SolarAngles, scattering_orders
 
-Run `devbox run -- just --justfile tests/justfile pytest libs/orsia-radiative/tests` or `devbox run -- just --justfile tests/justfile pytest libs/orsia-radiative/tests/test_thermal.py libs/orsia-radiative/tests/test_radiometry.py` from the workspace root. Synthetic numerical agreement leaves broad atmospheric accuracy, external-solver parity, instrument response and retrieval performance unqualified.
+dtype = np.float64
+grid = SpectralGrid(SpectralCoordinate.WAVELENGTH_NM, np.array([500, 600], dtype=dtype))
+optics = AtmosphericOptics(
+    grid,
+    absorption_depth=np.array([[0.02, 0.01]], dtype=dtype),
+    rayleigh_depth=np.array([[0.15, 0.07]], dtype=dtype),
+)
+orders = scattering_orders(
+    optics,
+    irradiance=np.array([1.8, 1.7], dtype=dtype),
+    surface_reflectance=np.array([0.15, 0.20], dtype=dtype),
+    angles=SolarAngles(sun_zenith_deg=30, view_zenith_deg=20, relative_azimuth_deg=90),
+    controls=ScatteringDiscretization(max_order=2, angular_order=8, layer_subdivisions=8),
+)
+print(orders[0].round(6))  # direct, (point,)
+print(orders.sum(axis=0).round(6))  # orders 0 through 2, (point,)
+```
 
-## Sampled absorption responses and aerosol mixtures
+`SolarAngles` measures relative azimuth from the outward Sun direction to the outward view. Add 180 degrees when converting a historical Orsia azimuth measured from the incoming photon direction. Supply `aerosol.AerosolOptics` with extinction depth, scattering depth and Henyey-Greenstein asymmetry by layer and point. The solver obtains aerosol absorption from extinction minus scattering. Exclude it from the gas absorption field. For an Ångström aerosol, distribute the column extinction among layers and multiply it by the chosen single-scattering albedo to obtain the scattering depth.
 
-[`transfer.extinction`](src/orsia_radiative/transfer/extinction.py) supplies spectral exposure means, source/depth tangents and an explicit reference log-tangent approximation. Air masses and averaging weights are physical inputs. Band integration and fitted-coordinate binding belong to callers. The [extinction guide](docs/extinction.md) defines the numerical laws, the distinct mean-air-mass approximation and migration from the removed mixed callbacks.
+The solver is experimental. Refine angular quadrature, layer subdivisions and maximum order separately; the last row does not bound omitted orders. With Delta-M enabled, all rows are residual orders, including row zero. Without Delta-M, `max_order=0` gives the direct physical term, 1 includes one atmospheric scattering event, and higher orders include multiple scattering. Active scattering requires explicit controls. The solver applies no intensity correction and rejects negative residual orders.
 
-[`lognormal_aerosol_optics`](src/orsia_radiative/optics/aerosol_mixture.py) accepts volume fractions, number-median radii, geometric widths, refractive-index tables and an explicit spherical-Mie callback. It integrates six log-radius standard deviations with Gauss-Legendre quadrature and retains extinction/scattering/asymmetry weighting. Population definitions, reference normalization wavelength and provider selection belong to the caller. The function imports no Mie backend and performs no data acquisition.
+## Absorption-only thermal transfer
 
-[`LevelAtmosphere` and `integrate_atmospheric_columns`](src/orsia_radiative/atmosphere/levels.py) provide explicit species-labelled level state and log-linear material reconstruction. [`AtmosphericColumnIntegrals` and `dry_air_molar_density`](src/orsia_radiative/atmosphere/columns.py) retain material and explicit dry-air diagnostics. Spectroscopy stays separate in `LayerCrossSections` and `WaterContinuumCoefficients`; [column optical-depth contraction](src/orsia_radiative/optics/absorption.py) checks their support and pairing. The [column guide](docs/columns.md#level-atmospheres-and-column-integrals) defines axes, optional zero-based indices and numerical laws.
+`thermal.radiance` includes surface emission, atmospheric emission and the surface reflection of downwelling thermal irradiance. The solver computes that irradiance from the column by angular quadrature and assumes zero incident thermal radiance at the top. Use `thermal.column_terms` to inspect each contribution at the top of the column.
 
+```python
+import numpy as np
 
-## Level preparation and direct line cross sections
+from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
+from orsia_radiative.column import AtmosphericOptics
+from orsia_radiative import thermal
 
-[`atmosphere.profiles`](src/orsia_radiative/atmosphere/profiles.py) provides `resample_pressure_profile`, `convert_gas_fraction` and `resample_level_atmosphere`. Callers select pressure or log-pressure interpolation and declare mass/mole and dry/moist-air conventions. Surface continuation is rejected by default. The explicit `linear_altitude` option evaluates source log-pressure, temperature, humidity and species ratios at the surface. Above-surface target levels must remain within source pressure support. These operations evaluate levels; `pressure_level_layer_means` retains its existing layer-mean contract.
+dtype = np.float64
+grid = SpectralGrid(SpectralCoordinate.WAVELENGTH_NM, np.array([9000, 11000], dtype=dtype))
+optics = AtmosphericOptics(
+    grid, absorption_depth=np.array([[0.20, 0.50], [0.10, 0.20]], dtype=dtype)
+)
+state = dict(
+    layer_temperatures_k=np.array([280, 260], dtype=dtype),  # bottom to top
+    surface_temperature_k=300,
+    surface_emissivity=np.array([0.95, 0.90], dtype=dtype),
+    view_zenith_cosine=0.8,
+)
+terms = thermal.column_terms(optics, **state)
+print("surface:", terms.surface.density)
+print("atmosphere:", terms.atmosphere.density)
+print("reflected:", terms.reflected.density)
+print("total:", thermal.radiance(optics, **state).density)  # (point,)
+```
 
-`evaluate_line_cross_sections` returns immutable `LayerCrossSections` directly in m2/molecule. It accepts the same explicit layer atmosphere and line-reference conditions as `evaluate_line_absorption`, with either nm or cm-1 output samples. Actual gas and air columns determine self/foreign broadening, including valid zero-target-abundance states. Both APIs share `spectroscopy.lines.line_cross_sections`; absorption multiplies the evaluated coefficients by the target columns. The result retains T/p, interfaces and wing conventions. Callers must retain the evaluation composition when reusing fixed coefficients. Empty complete line selections still raise `EmptyLineSelection`.
+The calculation assumes local thermodynamic equilibrium in isothermal layers and excludes scattering. The E₃ exponential integral provides a reference for the hemispheric quadrature in a single isothermal layer.
+
+## Prepare optical depths and irradiance
+
+- **Fixed cross sections.** `absorption.fixed_table_absorption` returns `AtmosphericOptics` directly. It matches whole-gas fixed tables to a `LayerAtmosphere` by species, layer interfaces, pressure, temperature and exact spectral points. The caller checks broadening conditions not recorded in the tables. Use `layer_absorption_optical_depth` when the caller already guarantees alignment. The array function accepts `Dual` directions in the amounts, the cross sections, or both.
+- **Water continuum.** `absorption.layer_water_continuum_optical_depth` multiplies [continuum coefficients](../orsia-spectroscopy/README.md#evaluate-the-mt_ckd-43-water-continuum) in m⁵ per molecule squared by their matching [density-product integrals](../orsia-atmosphere/README.md#when-you-know-the-boundary-altitudes) in molecule squared per m⁵. Use `float64` if the factors exceed the `float32` range. Add the depths to local-line depths whose convention excludes that continuum.
+- **Scattering and aerosol.** `scattering.rayleigh_optical_depth` and `scattering.angstrom_optical_depth` evaluate prescribed reference laws. `aerosol.lognormal_aerosol_optics` uses a caller-supplied spherical Mie calculation to return relative extinction, single-scattering albedo and scattering-weighted asymmetry for an external mixture. The caller specifies the reference wavelength, aerosol amount and vertical allocation.
+- **Solar input.** For a local LISIRD CSV, install `orsia-data[solar]` and import `open_lisird` or `read_lisird_solar_irradiance_spectrum` from `orsia_data.products.lisird`. Both preserve supplied uncertainty and bandwidth. For interval selection, provide the reference distance in astronomical units to `open_lisird`. Its `solar_irradiance` method returns a `SolarSelection`. The result pairs the selected `SolarIrradianceSpectrum` with `reference_distance_au`. Check `selection.spectrum.wavelengths_nm` for the actual support within the requested closed interval. `irradiance.solar_distance_scale` returns the inverse-square multiplier for the scene distance.
+
+## Spectral units and averaging
+
+Column calls accept wavelength in nm or wavenumber in cm⁻¹. Radiance is in W m⁻² sr⁻¹ per unit of the spectral coordinate. Use `SpectralRadiance.to_coordinate` to reverse point order and apply the spectral density Jacobian to values and directions without crossing sampling gaps. Optical depths reorder with the coordinate without density scaling. Keep all arrays aligned on the spectral grid and use a common `float32` or `float64` dtype.
+
+Absorption, transmission and column transport compute values and directions in the input dtype. Solar angular products use `sgemm` for `float32` and `dgemm` for `float64`. Solar and thermal quadrature rules are prepared in `float64`. Thermal transfer evaluates the local Planck source and its directions in `float64`, then rounds them to the input dtype before transport. A Python surface temperature is rounded to the grid dtype; a NumPy scalar or scalar `Dual` must already match it.
+
+Use `orsia_foundations.bands.BandResponse` for physical band weighting. For an exposure with a fixed optical column and several air masses, `extinction.exposure_mean_radiance` attenuates at each air mass and averages the resulting radiances with the supplied weights. The weighted exponential uses binary scaling and `float64` intermediates before rounding the result. The prescribed Rayleigh and Ångström optical depths and the standalone Henyey-Greenstein phase also use `float64` intermediates; see `scattering` for their precision contracts.
+
+## Differentiate the transfer
+
+Use `orsia_foundations.forwarddiff` to seed directions or compute a Jacobian, including after band weighting. In solar columns, the active fields can be gas absorption, Rayleigh depth, aerosol extinction, aerosol scattering, aerosol asymmetry and surface reflectance. In thermal transfer, absorption, layer and surface temperatures and emissivity can be active. When the source radiance in each layer is known, `orsia_radiative.schwarzschild` takes vertical extinction depths, a viewing zenith cosine, layer source functions and lower-boundary radiance. Depths, source functions and boundary radiance can carry directions. The grid, illumination, geometry and discretization remain fixed, as do the upstream Mie calculation and cross sections in fixed-table absorption. At a physical bound, the derivative applies to admissible one-sided perturbations. A zero-valued Rayleigh or aerosol scattering field with a nonzero direction requires scattering controls.
+
+See the [transfer tests](tests/test_transfer_directions.py) for directional derivative checks on synthetic columns.
+
+## Prepare optics before transfer
+
+`orsia_radiative.preparation.prepare_optics` assembles a float64 `AtmosphericOptics` column without choosing a transfer solver. It evaluates `LineAbsorption` references at the receiving column's pressure and temperature. A fixed whole-gas table must match the layer interfaces, pressure, temperature, spectral points, breaks and coverage. The caller must also establish that the broadening assumptions match. Do not select fixed and dynamic coefficients for the same species.
+
+Choose `water="lines_only"` for truncated lines. For MT_CKD, supply `MTCKDWater` with local water-line references and density-product integrals for the receiving column. Radiative adds the continuum once after summing the selected isotopologues. When water is present, missing density products or incompatible line conventions prevent preparation. The paired calculation does not fall back to lines alone. A synthetic check of this composition does not qualify a continuum release or spectral accuracy.

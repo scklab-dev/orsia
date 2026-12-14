@@ -1,0 +1,76 @@
+{
+  "functions": {
+    "libs/orsia-data/src/orsia_data/acquisition/atmosphere/gfs.py::download_gfs#1": {
+      "parameters": 9
+    },
+    "libs/orsia-data/src/orsia_data/acquisition/orbits.py::SpaceTrackClient.__init__#1": {
+      "parameters": 9
+    },
+    "libs/orsia-data/src/orsia_data/acquisition/terrain.py::download_copernicus_dem#1": {
+      "parameters": 10
+    },
+    "libs/orsia-geometry/src/orsia_geometry/orbit/propagation/numerical.py::NumericalPropagator.__init__#1": {
+      "parameters": 9
+    },
+    "libs/orsia-instrument/src/orsia_instrument/instruments/filter_based_imager.py::FilterBasedImager.transmittance#1": {
+      "parameters": 9
+    },
+    "libs/orsia-instrument/src/orsia_instrument/instruments/optical_instrument.py::OpticalInstrument.transmittance#1": {
+      "parameters": 9
+    },
+    "libs/orsia-instrument/src/orsia_instrument/instruments/partially_sampled_interferometer.py::PartiallySampledInterferometer.transmittance#1": {
+      "parameters": 9
+    },
+    "libs/orsia-instrument/src/orsia_instrument/instruments/slit_spectrometer.py::SlitSpectrometer.transmittance#1": {
+      "parameters": 9
+    },
+    "libs/orsia-instrument/src/orsia_instrument/instruments/spatial_heterodyne_spectrometer.py::SpatialHeterodyneSpectrometer.transmittance#1": {
+      "parameters": 9
+    },
+    "libs/orsia-instrument/src/orsia_instrument/instruments/two_beam_interferometer.py::TwoBeamInterferometer.transmittance#1": {
+      "parameters": 9
+    },
+    "libs/orsia-instrument/src/orsia_instrument/readout.py::simulate_reads#1": {
+      "parameters": 10
+    },
+    "libs/orsia-instrument/tests/test_generic_camera.py::SplitLight.transmittance#1": {
+      "parameters": 9
+    },
+    "libs/orsia-inverse/src/orsia_inverse/fit.py::fit_state#1": {
+      "parameters": 13
+    },
+    "libs/orsia-spectroscopy/src/orsia_spectroscopy/cross_sections.py::evaluate_line_cross_sections#1": {
+      "parameters": 9
+    }
+  },
+  "limits": {
+    "ccn": 20,
+    "nloc": 150,
+    "parameters": 8
+  },
+  "lizard": "1.26.1",
+  "schema": 1,
+  "scope": {
+    "exclude": [
+      "**/__pycache__/**",
+      "**/build/**",
+      "**/vendor/**",
+      "**/generated/**"
+    ],
+    "roots": [
+      "libs/*/src",
+      "libs/*/tests",
+      "tests",
+      "scripts"
+    ],
+    "suffixes": [
+      ".py",
+      ".c",
+      ".cc",
+      ".cpp",
+      ".cxx",
+      ".h",
+      ".hpp"
+    ]
+  }
+}

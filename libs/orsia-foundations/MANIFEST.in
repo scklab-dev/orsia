@@ -1,0 +1,2 @@
+include tests/native/forwarddiff_native.cpp
+include tests/native/openmp_probe.c

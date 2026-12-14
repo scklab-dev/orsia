@@ -1,0 +1,38 @@
+[project]
+name = "orsia-foundations"
+version = "0.1.0"
+description = "Shared scientific conventions and automatic differentiation for Orsia"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+dependencies = ["numpy>=2.3,<3", "scipy>=1.16,<2", "threadpoolctl>=3.6,<3.8"]
+
+[build-system]
+requires = ["setuptools>=80,<83", "pybind11==3.0.2"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+orsia_foundations = ["py.typed"]
+"orsia_foundations.native" = ["*.pyi", "include/orsia_foundations/forwarddiff.h"]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { file = "MANIFEST.in" },
+    { file = "README.md" },
+    { file = "LICENSE" },
+    { file = "src/**/*.py" },
+    { file = "src/**/*.pyi" },
+    { file = "src/**/*.cpp" },
+    { file = "src/**/*.h" },
+    { file = "src/**/py.typed" },
+]

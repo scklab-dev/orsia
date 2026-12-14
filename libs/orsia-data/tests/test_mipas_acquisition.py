@@ -7,8 +7,12 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 import pytest
-from orsia_data import acquisition, download_mipas_profile, read_rfm_atmosphere
-from orsia_data.services.mipas import download_mipas_profile as service_download
+
+from orsia_data.acquisition import transfer
+from orsia_data.acquisition.atmosphere import download_mipas_profile
+from orsia_data.acquisition.transfer import file_sha256
+from orsia_data.products.atmosphere import read_rfm_profile
+from orsia_foundations import GasSpecies
 
 BODY = b"1\n*HGT [km]\n0\n*PRE [mb]\n1000\n*TEM [K]\n290\n*CO2 [ppmv]\n363\n*END\n"
 
@@ -35,14 +39,13 @@ class Response(BytesIO):
     ],
 )
 def test_resolve_transfer_and_replay(tmp_path: Path, monkeypatch, profile, filename) -> None:
-    assert service_download is download_mipas_profile
     calls = []
 
     def open_url(url, *, timeout):
         calls.append((url, timeout))
         return Response(length=str(len(BODY)))
 
-    monkeypatch.setattr(acquisition, "urlopen", open_url)
+    monkeypatch.setattr(transfer, "urlopen", open_url)
     path = tmp_path / "native" / filename
     assert (
         download_mipas_profile(
@@ -57,7 +60,11 @@ def test_resolve_transfer_and_replay(tmp_path: Path, monkeypatch, profile, filen
     )
     assert calls == [(f"https://eodg.atm.ox.ac.uk/RFM/atm/{filename}", 7.0)]
     assert path.read_bytes() == BODY and list(path.parent.iterdir()) == [path]
-    assert read_rfm_atmosphere(path)[3]["CO2"][0] == 363e-6
+    assert file_sha256(path) == sha256(BODY).hexdigest()
+    with pytest.raises(FileExistsError):
+        download_mipas_profile(edition="2001", profile=profile, destination=path)
+    assert path.read_bytes() == BODY
+    assert read_rfm_profile(path)[3][GasSpecies("CO2")][0] == 363e-6
     assert len(calls) == 1
 
 
@@ -68,7 +75,7 @@ def test_defaults_download_only(tmp_path: Path, monkeypatch) -> None:
         calls.append(url)
         return Response(b"arbitrary transport bytes")
 
-    monkeypatch.setattr(acquisition, "urlopen", open_url)
+    monkeypatch.setattr(transfer, "urlopen", open_url)
     path = tmp_path / "default.atm"
     assert download_mipas_profile(destination=path).read_bytes() == b"arbitrary transport bytes"
     assert calls == ["https://eodg.atm.ox.ac.uk/RFM/atm/equ.atm"]
@@ -81,7 +88,7 @@ def test_invalid_selection_before_effects(tmp_path: Path, monkeypatch, options: 
     def forbidden(*args, **kwargs):
         raise AssertionError("unexpected transfer")
 
-    monkeypatch.setattr(acquisition, "urlopen", forbidden)
+    monkeypatch.setattr(transfer, "urlopen", forbidden)
     with pytest.raises(ValueError):
         download_mipas_profile(destination=tmp_path / "new" / "native", **options)
     assert list(tmp_path.iterdir()) == []
@@ -101,7 +108,7 @@ def test_invalid_selection_before_effects(tmp_path: Path, monkeypatch, options: 
 def test_integrity_failure_cleanup(
     tmp_path: Path, monkeypatch, body, length, options: dict
 ) -> None:
-    monkeypatch.setattr(acquisition, "urlopen", lambda *a, **kw: Response(body, length))
+    monkeypatch.setattr(transfer, "urlopen", lambda *a, **kw: Response(body, length))
     with pytest.raises(ValueError):
         download_mipas_profile(destination=tmp_path / "native", **options)
     assert list(tmp_path.iterdir()) == []
@@ -111,7 +118,7 @@ def test_existing_file_and_symlink_before_network(tmp_path: Path, monkeypatch) -
     def forbidden(*args, **kwargs):
         raise AssertionError("unexpected network access")
 
-    monkeypatch.setattr(acquisition, "urlopen", forbidden)
+    monkeypatch.setattr(transfer, "urlopen", forbidden)
     path = tmp_path / "native"
     path.write_bytes(b"existing")
     with pytest.raises(FileExistsError):
@@ -130,7 +137,7 @@ def test_publication_race_and_http_failure(tmp_path: Path, monkeypatch) -> None:
     def fail(*args, **kwargs):
         raise HTTPError("https://eodg.atm.ox.ac.uk", 503, "unavailable", Message(), None)
 
-    monkeypatch.setattr(acquisition, "urlopen", fail)
+    monkeypatch.setattr(transfer, "urlopen", fail)
     with pytest.raises(HTTPError):
         download_mipas_profile(destination=path)
     assert list(tmp_path.iterdir()) == []
@@ -139,7 +146,7 @@ def test_publication_race_and_http_failure(tmp_path: Path, monkeypatch) -> None:
         path.write_bytes(b"other writer")
         return Response()
 
-    monkeypatch.setattr(acquisition, "urlopen", race)
+    monkeypatch.setattr(transfer, "urlopen", race)
     with pytest.raises(FileExistsError):
         download_mipas_profile(destination=path)
     assert path.read_bytes() == b"other writer" and list(tmp_path.iterdir()) == [path]
@@ -152,7 +159,7 @@ def test_interrupted_transfer(tmp_path: Path, monkeypatch) -> None:
                 raise TimeoutError("transfer interrupted")
             return super().read(size)
 
-    monkeypatch.setattr(acquisition, "urlopen", lambda *a, **kw: Interrupted())
+    monkeypatch.setattr(transfer, "urlopen", lambda *a, **kw: Interrupted())
     with pytest.raises(TimeoutError):
         download_mipas_profile(destination=tmp_path / "native")
     assert list(tmp_path.iterdir()) == []

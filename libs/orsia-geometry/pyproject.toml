@@ -1,16 +1,35 @@
 [project]
 name = "orsia-geometry"
 version = "0.1.0"
-description = "Array-only observation geometry and supplied-trajectory pointing"
+description = "Orbit propagation, terrain-aware geolocation and spatial regridding"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
-dependencies = ["numpy>=2.3,<3"]
+dependencies = ["numpy>=2.3,<3", "orsia-foundations", "pyproj>=3.8,<4", "satkit==0.24.1", "scipy>=1.18,<2", "shapely>=2.1.2,<3"]
 
-[project.optional-dependencies]
-orbital = ["satkit==0.24.1"]
+[tool.uv.sources]
+orsia-foundations = { workspace = true }
 
 [build-system]
-requires = ["uv_build>=0.11.28,<0.12"]
-build-backend = "uv_build"
+requires = ["setuptools>=80.9,<83"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+orsia_geometry = ["py.typed"]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "README.md" },
+    { file = "LICENSE" },
+    { file = "src/**/*.py" },
+    { file = "src/**/py.typed" },
+]

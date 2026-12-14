@@ -7,8 +7,9 @@ from urllib.error import HTTPError
 from urllib.response import addinfourl
 
 import pytest
-from orsia_data import acquisition, download_copernicus_dem
-from orsia_data.services import copernicus_dem as terrain
+
+from orsia_data.acquisition import terrain, transfer
+from orsia_data.acquisition.terrain import download_copernicus_dem
 
 
 @pytest.mark.parametrize(
@@ -166,7 +167,7 @@ def test_bbox_real_transport_publication(monkeypatch, tmp_path, failure):
         headers["Content-Length"] = "8" if failure == "truncated" and len(calls) == 2 else "4"
         return addinfourl(BytesIO(b"tile"), headers, url)
 
-    monkeypatch.setattr(acquisition, "urlopen", open_url)
+    monkeypatch.setattr(transfer, "urlopen", open_url)
     directory = tmp_path / "nested" / "dem"
 
     def download():

@@ -1,305 +1,408 @@
-"""Evaluate mass fields at points, in columns and on finite pixel/layer supports."""
+"""Integrate passive Gaussian mass and its vertical moment over cell-layer volumes."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
+from math import isfinite
+from typing import TYPE_CHECKING
 
 import numpy as np
-from orsia_geometry import LayeredCells
 from scipy.integrate import quad_vec
-from scipy.linalg import solve_triangular
+from scipy.special import log_ndtr, logsumexp
 
-from orsia_dispersion.particles import ParticleMassField
-from orsia_dispersion.puffs.evaluation import (
-    normal_interval_log_probability,
-    puff_concentration,
-    puff_path_columns,
-)
-from orsia_dispersion.puffs.kernels import clip_kernel_interval, puff_kernels
-from orsia_dispersion.puffs.population import validate_boundary
-from orsia_dispersion.puffs.simulation import GaussianPuffField
-from orsia_dispersion.sampling import MassField
-from orsia_dispersion.stationary import StationaryGaussianPlume, stationary_profile
-from orsia_dispersion.transport import FloatArray
+from .puffs.population import GaussianPuffs
+from .stationary import StationaryGaussianPlume, stationary_shape
 
-_MOMENT_NODES, _MOMENT_WEIGHTS = np.polynomial.legendre.leggauss(8)
-_MOMENT_NODES.setflags(write=False)
-_MOMENT_WEIGHTS.setflags(write=False)
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
+    from orsia_foundations.arrays import Float64Vector, FloatCube, FloatDenseMatrix
+    from orsia_foundations.precision import FloatArray
 
-@dataclass(frozen=True)
-class LayerMassMoments:
-    """Own mass and its first altitude moment on one pixel/layer support.
-
-    Attributes:
-        support: Complete immutable horizontal cells, frame, interfaces and terrain.
-        columns_kg_m2: Nonnegative pixel-mean layer columns (*pixels, layers), kg/m2.
-        height_moments_kg_m: Integral of altitude times mass per pixel area, kg/m,
-            on the same axes and support. Empty layers have zero moment.
-            Altitudes share the support's declared datum. Construction owns immutable
-            float64 snapshots. No mass outside the support is renormalized inward.
-    """
-
-    support: LayeredCells
-    columns_kg_m2: FloatArray
-    height_moments_kg_m: FloatArray
-
-    def __post_init__(self) -> None:
-        """Snapshot and validate amounts, moments and their geometric support.
-
-        Raises:
-            ValueError: Shapes, finiteness, positivity or moment support is invalid.
-        """
-        for name in ("columns_kg_m2", "height_moments_kg_m"):
-            value = np.asarray(getattr(self, name), dtype=np.float64)
-            owned = np.frombuffer(value.tobytes(), dtype=np.float64).reshape(value.shape)
-            object.__setattr__(self, name, owned)
-        m, j, edges, terrain = (
-            self.columns_kg_m2,
-            self.height_moments_kg_m,
-            self.support.height_edges_m,
-            self.support.surface_altitude_m,
-        )
-        _support(edges, terrain)
-        if (
-            m.shape != (*terrain.shape, len(edges) - 1)
-            or j.shape != m.shape
-            or not np.isfinite(m).all()
-            or not np.isfinite(j).all()
-            or np.any(m < 0)
-        ):
-            raise ValueError("finite matching layer columns and moments required")
-        lower = np.maximum(edges[:-1], terrain[..., None])
-        upper = edges[1:]
-        tolerance = (
-            64 * np.finfo(float).eps * np.maximum(1, np.maximum(np.abs(lower), np.abs(upper)))
-        )
-        centroid = np.divide(j, m, out=np.zeros_like(j), where=m > 0)
-        if np.any((m == 0) & (j != 0)) or np.any(
-            (m > 0)
-            & ((lower >= upper) | (centroid < lower - tolerance) | (centroid > upper + tolerance))
-        ):
-            raise ValueError("mass moments must lie inside their clipped layer support")
-
-
-def concentration(field: MassField, points_m: FloatArray, *, batch_size: int = 4096) -> FloatArray:
-    """Evaluate either mass-field representation at spatial points.
-
-    Args:
-        field: Stationary or puff field, with its physical boundary fixed.
-        points_m: Finite local east/north/altitude coordinates (...,3), m.
-            Points below a reflecting plane are outside its physical domain.
-        batch_size: Positive temporary point batch size for puffs.
-
-    Returns:
-        Fresh concentrations (...) in kg/m3, using the field's kernel support.
-
-    Raises:
-        ValueError: Coordinates, batch size or reflecting support are invalid.
-        TypeError: Raw particle measures have no point concentration; integrate pixels instead.
-    """
-    if isinstance(field, ParticleMassField):
-        raise TypeError("raw particles have no point concentration; use pixel_layer_moments")
-    if isinstance(field, GaussianPuffField):
-        return puff_concentration(
-            field.state,
-            points_m,
-            boundary=field.boundary,
-            batch_size=batch_size,
-            kernel_cutoff_radius=field.kernel_cutoff_radius,
-        )
-    points = _points(points_m, 3)
-    if batch_size < 1 or np.any(points[..., 2] < field.ground_altitude_m):
-        raise ValueError("positive batch size and points above the reflection plane required")
-    centre, sy, sz, amount = stationary_profile(field, points[..., 0])
-    y = (points[..., 1] - field.source_north_m) / sy
-    z = points[..., 2]
-    return (
-        amount
-        * _pdf(y)
-        / sy
-        * (_pdf((z - centre) / sz) + _pdf((z - (2 * field.ground_altitude_m - centre)) / sz))
-        / sz
-    )
-
-
-def path_columns(
-    field: MassField,
-    starts_m: FloatArray,
-    ends_m: FloatArray,
-    *,
-    batch_size: int = 4096,
-) -> FloatArray:
-    """Integrate a supported continuous mass field along straight segments.
-
-    Args:
-        field: Gaussian or compact puff field retaining its boundary and cutoff.
-            Stationary fields and raw particle measures have no declared path law.
-        starts_m: Finite segment starts (...,3), metres in the field's local chart.
-        ends_m: Matching segment ends, metres. Zero-length segments are valid.
-        batch_size: Positive maximum temporary segment batch size.
-
-    Returns:
-        Fresh mass columns (...), kg/m2, including geometric length once and the
-        supplied field's reflection and compact-support conventions.
-
-    Raises:
-        TypeError: The field has no supported straight-path representation.
-        ValueError: Endpoints, boundary support, field state or batch size fail.
-    """
-    if not isinstance(field, GaussianPuffField):
-        raise TypeError(
-            "straight paths require a GaussianPuffField; "
-            "stationary and particle paths are unsupported"
-        )
-    return puff_path_columns(
-        field.state,
-        starts_m,
-        ends_m,
-        boundary=field.boundary,
-        kernel_cutoff_radius=field.kernel_cutoff_radius,
-        batch_size=batch_size,
-    )
-
-
-def layer_columns(
-    field: MassField,
-    horizontal_points_m: FloatArray,
-    height_edges_m: FloatArray,
-    *,
-    surface_altitude_m: FloatArray | None = None,
-    batch_size: int = 4096,
-) -> FloatArray:
-    """Integrate finite vertical columns at horizontal points for either field.
-
-    Args:
-        field: Physical mass field with a fixed boundary.
-        horizontal_points_m: Finite east/north coordinates (...,2), m.
-        height_edges_m: Increasing finite interfaces (layers+1,), m in the field chart.
-        surface_altitude_m: Optional terrain (...) in that chart, constant per point.
-            Omission starts support at the first layer edge.
-        batch_size: Positive maximum temporary point batch size.
-
-    Returns:
-        Fresh mass columns (...,layers), kg/m2. Terrain and reflection clip support;
-        finite-top and below-surface mass remain excluded, without renormalization.
-
-    Raises:
-        ValueError: Coordinate shapes, support or field state are invalid.
-        TypeError: Raw particles require finite-area pixel integration.
-    """
-    if isinstance(field, ParticleMassField):
-        raise TypeError("raw particles have no point columns; use pixel_layer_moments")
-    points = _points(horizontal_points_m, 2)
-    edges = np.asarray(height_edges_m, dtype=np.float64)
-    terrain = _terrain(surface_altitude_m, points.shape[:-1], edges)
-    _support(edges, terrain)
-    if batch_size < 1:
-        raise ValueError("batch_size must be positive")
-    result = np.zeros((*terrain.shape, len(edges) - 1))
-    flat = points.reshape(-1, 2)
-    for start in range(0, len(flat), batch_size):
-        stop = start + batch_size
-        lower, upper = _bounds(field, edges, terrain.reshape(-1)[start:stop])
-        result.reshape(-1, len(edges) - 1)[start:stop] = _point_moments(
-            field, flat[start:stop], lower, upper
-        )[0]
-    return result
+_RTOL = 1e-7
+_ATOL = 1e-12
+_NODES, _WEIGHTS = np.polynomial.legendre.leggauss(8)
+_NODES.setflags(write=False)
+_WEIGHTS.setflags(write=False)
 
 
 def pixel_layer_moments(
-    field: MassField,
-    support: LayeredCells,
+    field: StationaryGaussianPlume | GaussianPuffs,
     *,
-    rtol: float = 1e-7,
-    atol_kg_m2: float = 1e-12,
-    max_intervals: int = 512,
-    batch_size: int = 128,
-) -> LayerMassMoments:
-    """Integrate pixel-mean mass and altitude moments on the same clipped support.
+    x_edges_m: Float64Vector,
+    y_edges_m: Float64Vector,
+    layer_interfaces_m: Float64Vector,
+    relief_z_m: FloatDenseMatrix[np.float64] | None = None,
+) -> tuple[FloatCube[np.float64], FloatCube[np.float64]]:
+    """Integrate the field above the supplied relief in each horizontal cell and layer.
 
-    Args:
-        field: Stationary, puff or discrete particle field in the caller's local chart.
-        support: Immutable local rectangular cells, altitude interfaces and terrain.
-            The caller establishes that field coordinates use this frame and datum.
-            Terrain clipping preserves the selected field's reflection physics.
-        rtol: Positive relative quadrature tolerance in each integration block's max norm.
-        atol_kg_m2: Absolute column tolerance at least float64's smallest normal
-            positive value (about 2.23e-308 kg/m2). First moments are scaled
-            by the maximum absolute interface altitude (at least 1 m) for error control.
-        max_intervals: Positive adaptive subdivision budget for each integral.
-        batch_size: Positive pixel block size for stationary and separable kernels.
+    All axes and relief use the same local Cartesian frame and vertical datum, in metres.
+    For the stationary plume, x points downwind. `relief_z_m` has shape `(y, x)`;
+    None applies no terrain cut and NaN marks unknown relief. The model's reflection
+    plane remains fixed independently of the terrain.
 
     Returns:
-        Owned read-only columns and first moments on (*pixels,layers). Vertical
-        Gaussian integrals and axis-aligned puff rectangles are analytic. Other
-        horizontal integrals use adaptive quadrature, with Gaussian-scale breakpoints.
-        Continuous-field columns below float64's smallest normal value are zeroed
-        with their moments, because their quotient loses normal relative precision.
-        Tolerances are local numerical estimates, not physical or global error bounds.
-        Particles deposit exactly into half-open pixels and layers [lower,upper),
-        including the terrain and excluding the top. Overlapping particle pixels
-        raise ValueError to prevent duplicate deposition; touching pixels are valid.
-        Particle sampling error is independent of the quadrature tolerances.
-
+        Mass per full horizontal cell area (kg/m²) and its first vertical moment per
+        area (kg/m), both as independent float64 arrays indexed by `(y, x, layer)`.
+        Established zero is distinct from NaN when the unknown relief affects a layer.
     Raises:
-        ValueError: Coordinates, support, field state or numerical parameters are invalid.
-        RuntimeError: A horizontal integral fails to reach its requested tolerance.
+        ValueError: Grid coordinates, dimensions or horizontal areas are invalid.
+        RuntimeError: A numerical integral fails to converge or is nonfinite.
     """
-    lo, hi = support.horizontal.lower_xy_m, support.horizontal.upper_xy_m
-    edges, terrain = support.height_edges_m, support.surface_altitude_m
-    if (
-        not np.isfinite([rtol, atol_kg_m2]).all()
-        or rtol <= 0
-        or atol_kg_m2 < np.finfo(float).tiny
-        or max_intervals < 1
-        or batch_size < 1
+    for axis in (x_edges_m, y_edges_m, layer_interfaces_m):
+        _require_axis(axis)
+    x, y = x_edges_m, y_edges_m
+    z = layer_interfaces_m
+    shape = (y.size - 1, x.size - 1, z.size - 1)
+    if relief_z_m is not None and (
+        relief_z_m.shape != shape[:2]
+        or relief_z_m.dtype != np.float64
+        or np.isinf(relief_z_m).any()
     ):
-        raise ValueError("positive finite tolerances and integration budgets required")
-    if isinstance(field, GaussianPuffField):
-        validate_boundary(field.state, field.boundary)
-    result = np.zeros((2, terrain.size, len(edges) - 1))
-    scale = max(1.0, float(np.max(np.abs(edges))))
-    lower, upper = _bounds(field, edges, terrain.reshape(-1))
-    first, last = lo.reshape(-1, 2), hi.reshape(-1, 2)
-    if isinstance(field, ParticleMassField):
-        result = _particle_pixels(field, first, last, lower, upper, batch_size)
-        return LayerMassMoments(
-            support,
-            result[0].reshape(support.shape),
-            result[1].reshape(support.shape),
-        )
-    for start in range(0, len(first), batch_size):
-        stop = start + batch_size
-        a, b = first[start:stop], last[start:stop]
-        zlo, zhi = lower[start:stop], upper[start:stop]
-        if isinstance(field, StationaryGaussianPlume):
-            result[:, start:stop] = _stationary_pixels(
-                field, a, b, zlo, zhi, scale, rtol, atol_kg_m2, max_intervals
-            )
-        else:
-            result[:, start:stop] = _puff_pixels(
-                field, a, b, zlo, zhi, scale, rtol, atol_kg_m2, max_intervals
-            )
-    result[:, result[0] < np.finfo(float).tiny] = 0.0
-    return LayerMassMoments(
-        support,
-        result[0].reshape(support.shape),
-        result[1].reshape(support.shape),
+        raise ValueError("relief must match the horizontal grid in float64 with no infinity")
+    a, b = _rectangles(x, y)
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        area = np.prod(b - a, axis=1)
+    if not (np.isfinite(area) & (area > 0)).all():
+        raise ValueError("all horizontal areas must be finite and positive")
+    relief = (
+        np.full(a.shape[0], -np.inf, dtype=np.float64) if relief_z_m is None else relief_z_m.ravel()
     )
+    result = _evaluate(field, a, b, z, relief)
+    # Subnormal mass does not retain a reliable relative centroid. Zero both quantities.
+    result[:, result[0] < np.finfo(np.float64).tiny] = 0
+    return result[0].reshape(shape), result[1].reshape(shape)
 
 
-def _pdf(x: FloatArray) -> FloatArray:
+def _evaluate(
+    field: StationaryGaussianPlume | GaussianPuffs,
+    a: FloatDenseMatrix[np.float64],
+    b: FloatDenseMatrix[np.float64],
+    z: Float64Vector,
+    relief: Float64Vector,
+) -> FloatArray[np.float64]:
+    result = np.zeros((2, relief.size, z.size - 1), dtype=np.float64)
+    scale = max(1.0, float(np.max(np.abs(z))))
+    potential = np.ones(relief.shape, dtype=np.bool_)
+    if isinstance(field, StationaryGaussianPlume):
+        floor = field.ground_altitude_m
+        potential &= (b[:, 0] > field.source_x_m) & (field.emission_rate_kg_s > 0)
+    else:
+        floor = 0.0 if field.boundary == "reflecting" else -np.inf
+        potential &= field.masses_kg.size > 0
+    known = ~np.isnan(relief) & potential
+    layers = z[1:] > floor
+    unknown = np.isnan(relief) & potential
+    result[:, unknown[:, None] & layers] = np.nan
+    selected = np.flatnonzero(known) if layers.any() else np.empty(0, dtype=np.intp)
+    for first in range(0, selected.size, 128):
+        block = selected[first : first + 128]
+        lo = np.minimum(np.maximum(np.maximum(z[:-1], relief[block, None]), floor), z[1:])
+        hi = np.broadcast_to(z[1:], lo.shape)
+        if isinstance(field, StationaryGaussianPlume):
+            value = _stationary_pixels(field, a[block], b[block], lo, hi, scale)
+        else:
+            value = _puff_pixels(field, a[block], b[block], lo, hi, scale)
+        result[:, block] = value
+    if not np.isfinite(result[:, known]).all():
+        raise RuntimeError("mass moments must be finite on established support")
+    return result
+
+
+def _rectangles(
+    x: Float64Vector, y: Float64Vector
+) -> tuple[FloatDenseMatrix[np.float64], FloatDenseMatrix[np.float64]]:
+    x0, y0 = np.meshgrid(x[:-1], y[:-1])
+    x1, y1 = np.meshgrid(x[1:], y[1:])
+    return np.column_stack((x0.ravel(), y0.ravel())), np.column_stack((x1.ravel(), y1.ravel()))
+
+
+def _require_axis(axis: Float64Vector) -> None:
+    if (
+        axis.dtype != np.float64
+        or axis.ndim != 1
+        or axis.size < 2
+        or not np.isfinite(axis).all()
+        or np.any(axis[1:] <= axis[:-1])
+    ):
+        raise ValueError("grid axes must be finite strictly increasing float64 vectors")
+
+
+def _quadrature(
+    function: Callable[[float], FloatArray[np.float64]],
+    lower: float,
+    upper: float,
+    rtol: float,
+    atol: float,
+    points: list[float] | None = None,
+) -> FloatArray[np.float64]:
+    value, error, info = quad_vec(
+        function,
+        lower,
+        upper,
+        epsrel=rtol,
+        epsabs=atol,
+        norm="max",
+        limit=512,
+        points=points,
+        cache_size=8_000_000,
+        workers=1,
+        full_output=True,
+    )
+    if not info.success or not np.isfinite(value).all():
+        raise RuntimeError(
+            f"pixel integration failed: status={info.status}, estimated error={error}"
+        )
+    return np.asarray(value, dtype=np.float64)
+
+
+def _kernels(
+    field: GaussianPuffs,
+) -> Iterator[tuple[Float64Vector, FloatDenseMatrix[np.float64], float]]:
+    for centre, chol, mass in zip(
+        field.centres_m, np.linalg.cholesky(field.covariances_m2), field.masses_kg, strict=True
+    ):
+        yield centre, chol, float(mass)
+        if field.boundary == "reflecting":
+            yield centre * np.array([1, 1, -1], dtype=np.float64), chol, float(mass)
+
+
+def _puff_pixels(
+    field: GaussianPuffs,
+    lo: FloatDenseMatrix[np.float64],
+    hi: FloatDenseMatrix[np.float64],
+    lower: FloatDenseMatrix[np.float64],
+    upper: FloatDenseMatrix[np.float64],
+    scale: float,
+) -> FloatArray[np.float64]:
+    result = np.zeros((2, *lower.shape), dtype=np.float64)
+    area = np.prod(hi - lo, axis=1)
+    count = max(1, field.masses_kg.size * (2 if field.boundary == "reflecting" else 1))
+    for centre, chol, mass in _kernels(field):
+        if not np.count_nonzero(np.tril(chol, -1)):
+            sd_xy = np.diag(chol)[:2]
+            probability = np.exp(
+                _normal_interval_log_probability(
+                    (lo - centre[:2]) / sd_xy, (hi - centre[:2]) / sd_xy
+                )
+            )
+            horizontal = probability.prod(axis=1) * mass / area
+            p, j = _normal_moments(np.asarray(centre[2]), np.asarray(chol[2, 2]), lower, upper)
+            result += np.stack((p, j)) * horizontal[None, :, None]
+            continue
+        for i in range(len(area)):
+            amplitude = mass / area[i]
+            atol = _ATOL / count / max(amplitude, np.finfo(np.float64).tiny)
+            cell = _PuffCell(centre, chol, lo[i], hi[i], lower[i], upper[i], scale, float(atol))
+            result[:, i] += amplitude * cell.integrate()
+    return result
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _PuffCell:
+    centre: Float64Vector
+    chol: FloatDenseMatrix[np.float64]
+    lo: Float64Vector
+    hi: Float64Vector
+    lower: Float64Vector
+    upper: Float64Vector
+    scale: float
+    atol: float
+
+    def integrate(self) -> FloatDenseMatrix[np.float64]:
+        centre, chol = self.centre, self.chol
+        a, b = (self.lo[0] - centre[0]) / chol[0, 0], (self.hi[0] - centre[0]) / chol[0, 0]
+        cuts = np.r_[
+            _crossings(
+                np.array([self.lo[1], self.hi[1]], dtype=np.float64),
+                centre[1],
+                chol[1, 0],
+                chol[1, 1],
+            ),
+            _crossings(
+                np.r_[self.lower, self.upper],
+                centre[2],
+                chol[2, 0],
+                np.hypot(chol[2, 1], chol[2, 2]),
+            ),
+        ]
+        value = _quadrature(
+            self._along_x,
+            float(a),
+            float(b),
+            _RTOL / 4,
+            self.atol / 4,
+            _breaks(float(a), float(b), cuts),
+        )
+        value[1] *= self.scale
+        return value
+
+    def _along_x(self, x: float) -> FloatDenseMatrix[np.float64]:
+        centre, chol = self.centre, self.chol
+        mean_y = centre[1] + chol[1, 0] * x
+        a, b = (self.lo[1] - mean_y) / chol[1, 1], (self.hi[1] - mean_y) / chol[1, 1]
+        mean_z = centre[2] + chol[2, 0] * x
+        sigma_z = np.asarray(chol[2, 2])
+
+        def vertical(mean: float) -> FloatDenseMatrix[np.float64]:
+            p, j = _normal_moments(
+                np.asarray(mean, dtype=np.float64), sigma_z, self.lower, self.upper
+            )
+            return np.stack((p, j / self.scale))
+
+        if chol[2, 1] == 0:
+            probability = np.exp(
+                _normal_interval_log_probability(np.asarray([a]), np.asarray([b]))
+            )[0]
+            value = vertical(float(mean_z)) * probability
+        else:
+
+            def along_y(y: float) -> FloatDenseMatrix[np.float64]:
+                return vertical(float(mean_z + chol[2, 1] * y)) * _normal_pdf(np.asarray(y))
+
+            cuts = _crossings(np.r_[self.lower, self.upper], mean_z, chol[2, 1], chol[2, 2])
+            value = _quadrature(
+                along_y,
+                float(a),
+                float(b),
+                _RTOL / 4,
+                self.atol / 4,
+                _breaks(float(a), float(b), cuts),
+            )
+        return value * _normal_pdf(np.asarray(x))
+
+
+def _stationary_pixels(
+    field: StationaryGaussianPlume,
+    lo: FloatArray[np.float64],
+    hi: FloatArray[np.float64],
+    lower: FloatArray[np.float64],
+    upper: FloatArray[np.float64],
+    scale: float,
+) -> FloatArray[np.float64]:
+    result = np.zeros((2, *lower.shape), dtype=np.float64)
+    a = np.maximum(lo[:, 0] - field.source_x_m, 0)
+    b = np.maximum(hi[:, 0] - field.source_x_m, a)
+    middle = np.clip(field.source_regularization_m, a, b)
+    area = np.prod(hi - lo, axis=1)
+    length = (
+        None
+        if field.removal_timescale_s is None
+        else field.wind_speed_m_s * field.removal_timescale_s
+    )
+    mass_per_length = field.emission_rate_kg_s / field.wind_speed_m_s
+    for start, stop, decay_length in ((a, middle, None), (middle, b, length)):
+        if decay_length == 0 or not np.any(stop > start):
+            continue
+        width_at_zero, fraction = _stationary_mapping(stop - start, decay_length)
+        amount = np.full(start.shape, mass_per_length, dtype=np.float64)
+        if decay_length is not None and isfinite(decay_length):
+            amount *= np.exp(-np.maximum(start - field.source_regularization_m, 0) / decay_length)
+
+        def integrand(
+            t: float,
+            start: FloatArray[np.float64] = start,
+            width_at_zero: FloatArray[np.float64] = width_at_zero,
+            fraction: FloatArray[np.float64] = fraction,
+            amount: FloatArray[np.float64] = amount,
+        ) -> FloatArray[np.float64]:
+            inverse = 1 / (1 - t * fraction)
+            centre, sy, sz = stationary_shape(field, start + t * width_at_zero * inverse)
+            cross = np.exp(
+                _normal_interval_log_probability(
+                    (lo[:, 1] - field.source_y_m) / sy, (hi[:, 1] - field.source_y_m) / sy
+                )
+            )
+            jacobian_density = width_at_zero * (inverse**2 * np.exp(-t * fraction * inverse))
+            weight = amount * cross * jacobian_density / area
+            out = np.zeros((2, *lower.shape), dtype=np.float64)
+            for z in (centre, 2 * field.ground_altitude_m - centre):
+                p, j = _normal_moments(z[:, None], sz[:, None], lower, upper)
+                out[0] += weight[:, None] * p
+                out[1] += weight[:, None] * j / scale
+            return out
+
+        result += _quadrature(integrand, 0.0, 1.0, _RTOL, _ATOL / 2)
+    result[1] *= scale
+    return result
+
+
+def _stationary_mapping(
+    width: Float64Vector, decay_length: float | None
+) -> tuple[Float64Vector, Float64Vector]:
+    if decay_length is None or not isfinite(decay_length):
+        return width, np.zeros_like(width)
+    # Map distance from the cell's start with u = distance / (L + distance).
+    # Quadrature samples u = t * fraction without stretching the exponential's
+    # first few e-folds into an undetectably narrow interval in a wide cell.
+    small, large = np.minimum(width, decay_length), np.maximum(width, decay_length)
+    width_at_zero = small / (1 + small / large)  # L * width / (L + width)
+    return width_at_zero, width_at_zero / decay_length
+
+
+def _breaks(lower: float, upper: float, extra: FloatArray[np.float64] | None = None) -> list[float]:
+    values = np.array([-32, -16, -8, -4, -2, -1, 0, 1, 2, 4, 8, 16, 32], dtype=np.float64)
+    if extra is not None:
+        values = np.r_[values, extra]
+    return [float(x) for x in np.unique(values) if lower < x < upper]
+
+
+def _crossings(
+    edges: FloatArray[np.float64], mean: float, slope: float, sigma: float
+) -> FloatArray[np.float64]:
+    if slope == 0:
+        return np.empty(0, dtype=np.float64)
+    # Seed both faces and shoulders of a narrow conditional Gaussian. Without
+    # these breaks a nearly singular tilted kernel can fall between every node.
+    shoulders = np.array([-8, -2, 0, 2, 8], dtype=np.float64) * sigma
+    return ((edges[:, None] - mean + shoulders) / slope).ravel()
+
+
+def _normal_interval_log_probability(
+    lower: FloatArray[np.float64], upper: FloatArray[np.float64]
+) -> FloatArray[np.float64]:
+    """Compute stable log probabilities for finite standard-normal intervals.
+
+    Args:
+        lower: Lower standardized endpoints, any shape.
+        upper: Upper endpoints of the same shape, greater than or equal to lower.
+            Internal callers establish finite ordered support before this operation.
+
+    Returns:
+        Log probabilities with the input shape. Equal endpoints give negative infinity.
+        Tail subtraction uses log CDFs; narrow intervals use positive Gaussian quadrature.
+    """
+    lo, hi = np.minimum(lower, upper), np.maximum(lower, upper)
+    # Use the negative tail in both hemispheres to avoid subtraction of CDFs near one.
+    left = np.where(lo > 0, -hi, lo)
+    right = np.where(lo > 0, -lo, hi)
+    log_left, log_right = log_ndtr(left), log_ndtr(right)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        result = log_right + np.log(-np.expm1(log_left - log_right))
+    width = hi - lo
+    middle = lo + width / 2
+    narrow = (width > 0) & (width * (1 + np.abs(middle)) < 0.1)
+    if np.any(narrow):
+        nodes, weights = _NODES, _WEIGHTS
+        values = middle[narrow, None] + width[narrow, None] / 2 * nodes
+        result[narrow] = (
+            np.log(width[narrow] / 2)
+            - 0.5 * np.log(2 * np.pi)
+            + logsumexp(-0.5 * values**2 + np.log(weights), axis=-1)
+        )
+    return result
+
+
+def _normal_pdf(x: FloatArray[np.float64]) -> FloatArray[np.float64]:
     return np.exp(-0.5 * x**2) / np.sqrt(2 * np.pi)
 
 
 def _normal_moments(
-    mean: FloatArray,
-    sigma: FloatArray,
-    lower: FloatArray,
-    upper: FloatArray,
-) -> tuple[FloatArray, FloatArray]:
+    mean: FloatArray[np.float64],
+    sigma: FloatArray[np.float64],
+    lower: FloatArray[np.float64],
+    upper: FloatArray[np.float64],
+) -> tuple[FloatArray[np.float64], FloatArray[np.float64]]:
     a, b = (lower - mean) / sigma, (upper - mean) / sigma
-    probability = np.exp(normal_interval_log_probability(a, b))
+    probability = np.exp(_normal_interval_log_probability(a, b))
     # Stable difference of endpoint densities, including same-tail narrow layers.
     la, lb = -0.5 * a**2, -0.5 * b**2
     delta = (
@@ -316,7 +419,7 @@ def _normal_moments(
     width = b - a
     narrow = (width > 0) & (width * (1 + np.abs((a + b) / 2)) < 0.1)
     if np.any(narrow):
-        nodes, weights = _MOMENT_NODES, _MOMENT_WEIGHTS
+        nodes, weights = _NODES, _WEIGHTS
         z = (
             np.broadcast_to(lower, a.shape)[narrow, None]
             + (np.broadcast_to(upper, a.shape) - lower)[narrow, None] * (nodes + 1) / 2
@@ -327,399 +430,3 @@ def _normal_moments(
         centroid[narrow] = np.sum(w * z, axis=-1) / w.sum(axis=-1)
     centroid = np.clip(centroid, lower, upper)
     return probability, probability * centroid
-
-
-def _points(points: FloatArray, dimensions: int) -> FloatArray:
-    value = np.asarray(points, dtype=np.float64)
-    if value.ndim < 1 or value.shape[-1] != dimensions or not np.isfinite(value).all():
-        raise ValueError(f"finite coordinates with last dimension {dimensions} required")
-    return value
-
-
-def _terrain(terrain: FloatArray | None, shape: tuple[int, ...], edges: FloatArray) -> FloatArray:
-    if edges.ndim != 1 or len(edges) < 2:
-        raise ValueError("at least two height edges required")
-    value = np.full(shape, edges[0]) if terrain is None else np.asarray(terrain, dtype=np.float64)
-    if value.shape != shape:
-        raise ValueError("terrain shape must match pixel/point axes")
-    return value
-
-
-def _support(edges: FloatArray, terrain: FloatArray) -> None:
-    if (
-        edges.ndim != 1
-        or len(edges) < 2
-        or not np.isfinite(edges).all()
-        or np.any(np.diff(edges) <= 0)
-        or not np.isfinite(terrain).all()
-    ):
-        raise ValueError("finite terrain and strictly increasing finite interfaces required")
-
-
-def _bounds(
-    field: MassField, edges: FloatArray, terrain: FloatArray
-) -> tuple[FloatArray, FloatArray]:
-    floor = (
-        field.ground_altitude_m
-        if isinstance(field, StationaryGaussianPlume)
-        else 0.0
-        if field.boundary == "reflecting"
-        else -np.inf
-    )
-    upper = np.broadcast_to(edges[1:], (*terrain.shape, len(edges) - 1))
-    lower = np.minimum(np.maximum(np.maximum(edges[:-1], terrain[..., None]), floor), upper)
-    return lower, upper
-
-
-def _point_moments(
-    field: StationaryGaussianPlume | GaussianPuffField,
-    xy: FloatArray,
-    lower: FloatArray,
-    upper: FloatArray,
-) -> FloatArray:
-    result = np.zeros((2, *lower.shape))
-    if isinstance(field, StationaryGaussianPlume):
-        centre, sy, sz, amount = stationary_profile(field, xy[:, 0])
-        marginal = amount * _pdf((xy[:, 1] - field.source_north_m) / sy) / sy
-        for z in (centre, 2 * field.ground_altitude_m - centre):
-            p, j = _normal_moments(z[:, None], sz[:, None], lower, upper)
-            result += np.stack((p, j)) * marginal[None, :, None]
-    else:
-        validate_boundary(field.state, field.boundary)
-        for centre, chol, log_mass in puff_kernels(
-            field.state, field.boundary, field.kernel_cutoff_radius
-        ):
-            horizontal = np.asarray(
-                solve_triangular(chol[:2, :2], (xy - centre[:2]).T, lower=True)
-            ).T
-            mean = centre[2] + horizontal @ chol[2, :2]
-            marginal = (
-                np.exp(log_mass)
-                * np.exp(-0.5 * np.sum(horizontal**2, axis=1))
-                / (2 * np.pi * chol[0, 0] * chol[1, 1])
-            )
-            p, j = _kernel_line_moments(
-                mean[:, None],
-                np.asarray(chol[2, 2]),
-                lower,
-                upper,
-                np.sum(horizontal**2, axis=1)[:, None],
-                field.kernel_cutoff_radius,
-            )
-            result += np.stack((p, j)) * marginal[None, :, None]
-    return result
-
-
-def _kernel_line_moments(
-    mean: FloatArray,
-    sigma: FloatArray,
-    lower: FloatArray,
-    upper: FloatArray,
-    perpendicular_squared: FloatArray,
-    radius: float | None,
-) -> tuple[FloatArray, FloatArray]:
-    if radius is None:
-        return _normal_moments(mean, sigma, lower, upper)
-    a, b = clip_kernel_interval(
-        (lower - mean) / sigma, (upper - mean) / sigma, perpendicular_squared, radius
-    )
-    return _normal_moments(mean, sigma, mean + sigma * a, mean + sigma * b)
-
-
-def _particle_pixels(
-    field: ParticleMassField,
-    lo: FloatArray,
-    hi: FloatArray,
-    lower: FloatArray,
-    upper: FloatArray,
-    batch_size: int,
-) -> FloatArray:
-    # Validate the partition independently of where particles happen to lie.
-    for i in range(len(lo)):
-        overlaps = np.all(np.minimum(hi[i], hi[i + 1 :]) > np.maximum(lo[i], lo[i + 1 :]), axis=1)
-        if np.any(overlaps):
-            raise ValueError("particle pixel interiors must not overlap")
-    result = np.zeros((2, *lower.shape))
-    points, mass = field.state.positions_m, field.state.masses_kg
-    area = np.prod(hi - lo, axis=1)
-    for start in range(0, len(lo), batch_size):
-        for i in range(start, min(start + batch_size, len(lo))):
-            inside = np.all((points[:, :2] >= lo[i]) & (points[:, :2] < hi[i]), axis=1)
-            z, m = points[inside, 2], mass[inside]
-            # Accumulate each particle once, including exact lower faces.
-            layer = np.searchsorted(upper[i], z, side="right")
-            valid = layer < len(upper[i])
-            indices = np.minimum(layer, len(upper[i]) - 1)
-            valid &= z >= lower[i, indices]
-            result[0, i] = np.bincount(layer[valid], weights=m[valid], minlength=len(upper[i]))
-            result[1, i] = np.bincount(
-                layer[valid], weights=m[valid] * z[valid], minlength=len(upper[i])
-            )
-    result /= area[None, :, None]
-    return result
-
-
-def _quadrature(
-    function: Callable[[float], FloatArray],
-    lower: float,
-    upper: float,
-    rtol: float,
-    atol: float,
-    limit: int,
-    points: list[float] | None = None,
-    circle_radius: float | None = None,
-) -> FloatArray:
-    if circle_radius is not None and circle_radius < 40:
-        # Sine coordinates regularize square-root support edges in compact kernels.
-        original = function
-        radius = circle_radius
-
-        def angular(theta: float) -> FloatArray:
-            return original(float(radius * np.sin(theta))) * (radius * np.cos(theta))
-
-        function = angular
-        lower, upper = float(np.arcsin(lower / radius)), float(np.arcsin(upper / radius))
-        if points is not None:
-            points = [float(np.arcsin(x / radius)) for x in points]
-    value, error, info = quad_vec(
-        function,
-        lower,
-        upper,
-        epsrel=rtol,
-        epsabs=atol,
-        norm="max",
-        limit=limit,
-        points=points,
-        cache_size=8_000_000,
-        workers=1,
-        full_output=True,
-    )
-    if not info.success or not np.isfinite(value).all():
-        raise RuntimeError(
-            f"pixel integration failed: status={info.status}, estimated error={error}"
-        )
-    return np.asarray(value, dtype=np.float64)
-
-
-def _stationary_pixels(
-    field: StationaryGaussianPlume,
-    lo: FloatArray,
-    hi: FloatArray,
-    lower: FloatArray,
-    upper: FloatArray,
-    scale: float,
-    rtol: float,
-    atol: float,
-    limit: int,
-) -> FloatArray:
-    result = np.zeros((2, *lower.shape))
-    a = np.maximum(lo[:, 0], field.source_east_m)
-    b = np.maximum(hi[:, 0], a)
-    middle = np.clip(field.source_east_m + field.source_regularization_m, a, b)
-    area = np.prod(hi - lo, axis=1)
-    for start, stop in ((a, middle), (middle, b)):
-        if not np.any(stop > start):
-            continue
-
-        def integrand(t: float, start: FloatArray = start, stop: FloatArray = stop) -> FloatArray:
-            centre, sy, sz, amount = stationary_profile(field, start + t * (stop - start))
-            cross = np.exp(
-                normal_interval_log_probability(
-                    (lo[:, 1] - field.source_north_m) / sy, (hi[:, 1] - field.source_north_m) / sy
-                )
-            )
-            weight = amount * cross * (stop - start) / area
-            out = np.zeros((2, *lower.shape))
-            for z in (centre, 2 * field.ground_altitude_m - centre):
-                p, j = _normal_moments(z[:, None], sz[:, None], lower, upper)
-                out[0] += weight[:, None] * p
-                out[1] += weight[:, None] * j / scale
-            return out
-
-        result += _quadrature(integrand, 0.0, 1.0, rtol, atol / 2, limit)
-    result[1] *= scale
-    return result
-
-
-def _breaks(lower: float, upper: float, extra: FloatArray | None = None) -> list[float]:
-    values = np.array([-32.0, -16.0, -8.0, -4.0, -2.0, -1.0, 0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0])
-    if extra is not None:
-        values = np.r_[values, extra]
-    return [float(x) for x in np.unique(values) if lower < x < upper]
-
-
-def _crossings(edges: FloatArray, mean: float, slope: float, sigma: float) -> FloatArray:
-    if slope == 0:
-        return np.empty(0)
-    # Seed both faces and shoulders of a narrow conditional Gaussian. Without
-    # these breaks a nearly singular tilted kernel can fall between every node.
-    shoulders = np.array([-8.0, -2.0, 0.0, 2.0, 8.0]) * sigma
-    return ((edges[:, None] - mean + shoulders) / slope).ravel()
-
-
-def _puff_pixels(
-    field: GaussianPuffField,
-    lo: FloatArray,
-    hi: FloatArray,
-    lower: FloatArray,
-    upper: FloatArray,
-    scale: float,
-    rtol: float,
-    atol: float,
-    limit: int,
-) -> FloatArray:
-    result = np.zeros((2, *lower.shape))
-    area = np.prod(hi - lo, axis=1)
-    count = max(1, len(field.state.masses_kg) * (2 if field.boundary == "reflecting" else 1))
-    radius = field.kernel_cutoff_radius
-    for centre, chol, log_mass in puff_kernels(field.state, field.boundary, radius):
-        mass = np.exp(log_mass)
-        # Diagonal covariance gives exact rectangle probabilities and vertical moments.
-        if radius is None and np.count_nonzero(np.tril(chol, -1)) == 0:
-            horizontal = (
-                np.exp(
-                    normal_interval_log_probability(
-                        (lo - centre[:2]) / np.diag(chol)[:2],
-                        (hi - centre[:2]) / np.diag(chol)[:2],
-                    )
-                ).prod(axis=1)
-                * mass
-                / area
-            )
-            p, j = _normal_moments(np.asarray(centre[2]), np.asarray(chol[2, 2]), lower, upper)
-            result += np.stack((p, j)) * horizontal[None, :, None]
-            continue
-        for i in range(len(lo)):
-            xa, xb = (lo[i, 0] - centre[0]) / chol[0, 0], (hi[i, 0] - centre[0]) / chol[0, 0]
-            if radius is not None:
-                xa, xb = max(xa, -radius), min(xb, radius)
-            if xb <= xa:
-                continue
-            amplitude = mass / area[i]
-            absolute = atol / count / max(amplitude, np.finfo(float).tiny)
-
-            def along_x(
-                x: float,
-                centre: FloatArray = centre,
-                chol: FloatArray = chol,
-                i: int = i,
-                absolute: float = float(absolute),
-            ) -> FloatArray:
-                mean_y = centre[1] + chol[1, 0] * x
-                ya, yb = (lo[i, 1] - mean_y) / chol[1, 1], (hi[i, 1] - mean_y) / chol[1, 1]
-                if radius is not None:
-                    width = np.sqrt(max(radius * radius - x * x, 0.0))
-                    ya, yb = max(ya, -width), min(yb, width)
-                if yb <= ya:
-                    return np.zeros((2, lower.shape[1]))
-
-                def along_y(y: float) -> FloatArray:
-                    z = centre[2] + chol[2, 0] * x + chol[2, 1] * y
-                    p, j = _kernel_line_moments(
-                        np.asarray(z),
-                        np.asarray(chol[2, 2]),
-                        lower[i],
-                        upper[i],
-                        np.asarray(x * x + y * y),
-                        radius,
-                    )
-                    return np.stack((p, j / scale)) * _pdf(np.asarray(y))
-
-                if radius is None and chol[2, 1] == 0:
-                    p, j = _normal_moments(
-                        np.asarray(centre[2] + chol[2, 0] * x),
-                        np.asarray(chol[2, 2]),
-                        lower[i],
-                        upper[i],
-                    )
-                    integrated = (
-                        np.stack((p, j / scale))
-                        * np.exp(
-                            normal_interval_log_probability(np.asarray([ya]), np.asarray([yb]))
-                        )[0]
-                    )
-                else:
-                    transitions = _crossings(
-                        np.r_[lower[i], upper[i]],
-                        centre[2] + chol[2, 0] * x,
-                        chol[2, 1],
-                        chol[2, 2],
-                    )
-                    if radius is not None:
-                        transitions = np.r_[
-                            transitions,
-                            _ellipse_crossings(
-                                np.r_[lower[i], upper[i]],
-                                centre[2] + chol[2, 0] * x,
-                                chol[2, 1],
-                                chol[2, 2],
-                                float(np.sqrt(max(radius * radius - x * x, 0.0))),
-                            ),
-                        ]
-                    integrated = _quadrature(
-                        along_y,
-                        float(ya),
-                        float(yb),
-                        rtol / 4,
-                        absolute / 4,
-                        limit,
-                        _breaks(float(ya), float(yb), transitions),
-                        float(np.sqrt(max(radius * radius - x * x, 0.0)))
-                        if radius is not None
-                        else None,
-                    )
-                return integrated * _pdf(np.asarray(x))
-
-            transitions = np.r_[
-                _crossings(np.array([lo[i, 1], hi[i, 1]]), centre[1], chol[1, 0], chol[1, 1]),
-                _crossings(
-                    np.r_[lower[i], upper[i]],
-                    centre[2],
-                    chol[2, 0],
-                    np.hypot(chol[2, 1], chol[2, 2]),
-                ),
-            ]
-            if radius is not None:
-                transitions = np.r_[
-                    transitions,
-                    _ellipse_crossings(
-                        np.array([lo[i, 1], hi[i, 1]]),
-                        centre[1],
-                        chol[1, 0],
-                        chol[1, 1],
-                        radius,
-                    ),
-                    _ellipse_crossings(
-                        np.r_[lower[i], upper[i]],
-                        centre[2],
-                        chol[2, 0],
-                        float(np.hypot(chol[2, 1], chol[2, 2])),
-                        radius,
-                    ),
-                ]
-            value = _quadrature(
-                along_x,
-                float(xa),
-                float(xb),
-                rtol / 4,
-                absolute / 4,
-                limit,
-                _breaks(float(xa), float(xb), transitions),
-                radius,
-            )
-            value[1] *= scale
-            result[:, i] += amplitude * value
-    return result
-
-
-def _ellipse_crossings(
-    edges: FloatArray, mean: float, slope: float, sigma: float, radius: float
-) -> FloatArray:
-    # Seed exact support intersections so quadrature sees thin clipped caps.
-    distance = edges - mean
-    variance = slope * slope + sigma * sigma
-    discriminant = radius * radius * variance - distance * distance
-    keep = discriminant >= 0
-    middle = distance[keep] * slope / variance
-    half = sigma * np.sqrt(discriminant[keep]) / variance
-    return np.r_[middle - half, middle + half]

@@ -1,1 +1,1 @@
-"""Represent, transport and evaluate Gaussian or compact puff populations."""
+"""Transport Gaussian puffs and represent their instantaneous fields."""

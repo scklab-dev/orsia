@@ -1,27 +1,29 @@
-"""Describe an eastward stationary Gaussian plume and evaluate its physical profile."""
+"""Describe an +x stationary Gaussian plume and evaluate its physical profile."""
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from orsia_dispersion.transport import FloatArray
+if TYPE_CHECKING:
+    from orsia_foundations.arrays import Float64Vector
 
 
 @dataclass(frozen=True, kw_only=True)
 class StationaryGaussianPlume:
-    """Describe an eastward class-D plume above a flat reflecting plane.
+    """Describe an +x class-D plume above a flat reflecting plane.
 
     Attributes:
         emission_rate_kg_s: Nonnegative continuous mass emission, kg/s.
-        wind_speed_m_s: Positive eastward wind speed, m/s.
+        wind_speed_m_s: Positive +x wind speed, m/s.
         source_regularization_m: Positive minimum dispersion distance, m.
         stack_height_m: Release height above the reflecting plane, m, nonnegative.
         stack_inside_diameter_m: Positive stack diameter and minimum width scale, m.
         stack_exit_velocity_m_s: Positive exit speed, m/s.
         stack_exit_temperature_k: Positive exit temperature, K.
         ambient_temperature_k: Positive ambient temperature, K.
-        source_east_m: Source east coordinate in the caller's local chart, m.
-        source_north_m: Source north coordinate in the same chart, m.
+        source_x_m: Source downwind x coordinate in the caller's local chart, m.
+        source_y_m: Source crosswind y coordinate in the same chart, m.
         ground_altitude_m: Flat reflection-plane altitude in that chart, m.
         removal_timescale_s: Optional positive first-order removal timescale, s.
             All fields are immutable scalars. Terrain clips this distribution;
@@ -36,8 +38,8 @@ class StationaryGaussianPlume:
     stack_exit_velocity_m_s: float
     stack_exit_temperature_k: float
     ambient_temperature_k: float
-    source_east_m: float = 0.0
-    source_north_m: float = 0.0
+    source_x_m: float = 0.0
+    source_y_m: float = 0.0
     ground_altitude_m: float = 0.0
     removal_timescale_s: float | None = None
 
@@ -58,8 +60,8 @@ class StationaryGaussianPlume:
         other = (
             self.emission_rate_kg_s,
             self.stack_height_m,
-            self.source_east_m,
-            self.source_north_m,
+            self.source_x_m,
+            self.source_y_m,
             self.ground_altitude_m,
         )
         if (
@@ -78,21 +80,40 @@ class StationaryGaussianPlume:
 
 
 def stationary_profile(
-    model: StationaryGaussianPlume, east_m: FloatArray
-) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
+    model: StationaryGaussianPlume, downwind_m: Float64Vector
+) -> tuple[Float64Vector, Float64Vector, Float64Vector, Float64Vector]:
     """Evaluate reflected-plume Gaussian parameters on downwind coordinates.
 
     Args:
         model: Validated stationary physical declaration.
-        east_m: Finite absolute east coordinates, m, of any shape.
+        downwind_m: Finite absolute downwind x coordinates, m, of any shape.
 
     Returns:
         Centre altitude, crosswind sigma, vertical sigma (m), and mass per
         downwind length (kg/m), with the input shape. Upwind mass is zero.
         The profile uses Briggs rise and class-D widths with source regularization.
     """
-    x = east_m - model.source_east_m
-    d = np.maximum(x, model.source_regularization_m)
+    x = downwind_m - model.source_x_m
+    centre, sy, sz = stationary_shape(model, x)
+    amount = np.where(x >= 0, model.emission_rate_kg_s / model.wind_speed_m_s, 0.0)
+    if model.removal_timescale_s is not None:
+        length = model.wind_speed_m_s * model.removal_timescale_s
+        if length == 0:
+            amount = np.where(x <= model.source_regularization_m, amount, 0.0)
+        else:
+            amount *= np.exp(-np.maximum(x - model.source_regularization_m, 0) / length)
+    return centre, sy, sz, amount
+
+
+def stationary_shape(
+    model: StationaryGaussianPlume, distance_m: Float64Vector
+) -> tuple[Float64Vector, Float64Vector, Float64Vector]:
+    """Evaluate the Gaussian shape at source-relative distances in metres.
+
+    Returns:
+        Centre altitude, crosswind sigma and vertical sigma, all in metres.
+    """
+    d = np.maximum(distance_m, model.source_regularization_m)
     buoyancy = (
         9.80665
         * model.stack_exit_velocity_m_s
@@ -107,10 +128,4 @@ def stationary_profile(
     centre = model.ground_altitude_m + model.stack_height_m + rise
     sy = 0.08 * d / np.sqrt(1 + 0.0001 * d)
     sz = np.maximum(0.06 * d / np.sqrt(1 + 0.0015 * d), model.stack_inside_diameter_m / 2)
-    amount = np.where(x >= 0, model.emission_rate_kg_s / model.wind_speed_m_s, 0.0)
-    if model.removal_timescale_s is not None:
-        amount *= np.exp(
-            -np.maximum(x - model.source_regularization_m, 0)
-            / (model.wind_speed_m_s * model.removal_timescale_s)
-        )
-    return centre, sy, sz, amount
+    return centre, sy, sz

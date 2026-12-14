@@ -19,6 +19,7 @@
   },
   "shell": {
     "init_hook": [
+      "export ECCODES_DIR=\"${ECCODES_DIR:-$DEVBOX_PROJECT_ROOT/.devbox/nix/profile/default}\"",
       "export RUSTUP_HOME=\"$DEVBOX_PROJECT_ROOT/.devbox/rustup\" CARGO_HOME=\"$DEVBOX_PROJECT_ROOT/.devbox/cargo\" RUSTUP_TOOLCHAIN=nightly-2025-10-24",
       "if [ \"$(uname -s)\" = Linux ] && [ \"$(uname -m)\" = x86_64 ]; then export CXXFLAGS=\"${CXXFLAGS:+$CXXFLAGS }-mtls-dialect=gnu\"; fi"
     ]

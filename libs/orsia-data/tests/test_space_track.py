@@ -2,13 +2,19 @@
 
 import io
 import json
+from datetime import UTC, datetime
+from email.message import Message
 from typing import Any, cast
+from unittest.mock import patch
 from urllib.error import HTTPError, URLError
-from urllib.request import Request
 
 import pytest
-from orsia_data.services.space_track import SpaceTrackClient
-from test_orbits import END, EPOCH, OMM, tle_payload
+
+from orsia_data.acquisition.orbits import SpaceTrackClient
+
+EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
+END = datetime(2026, 1, 2, tzinfo=UTC)
+OMM = {"NORAD_CAT_ID": "25544"}
 
 
 class Response(io.BytesIO):
@@ -61,7 +67,7 @@ def error(status, headers=None):
     )
 
 
-def test_download_bundles_ids_and_keeps_payload_receipt_free_of_credentials(tmp_path):
+def test_download_bundles_ids_and_publishes_only_native_payload(tmp_path):
     native = json.dumps([OMM, dict(OMM, NORAD_CAT_ID=123)]).encode()
     transport = Transport(b"{}", native)
     path = tmp_path / "native.json"
@@ -77,13 +83,7 @@ def test_download_bundles_ids_and_keeps_payload_receipt_free_of_credentials(tmp_
     assert b"identity=secret-identity" in login.data
     assert query.data is None
     assert "/NORAD_CAT_ID/123,25544/" in query.full_url and query.full_url.endswith("/format/json")
-    receipt_text = path.with_name(path.name + ".provenance.json").read_text()
-    receipt = json.loads(receipt_text)
-    assert (
-        receipt["provider"] == "Space-Track"
-        and receipt["element_epochs"] == [EPOCH.isoformat()] * 2
-    )
-    assert "secret-" not in receipt_text and "password" not in receipt_text
+    assert list(tmp_path.iterdir()) == [path]
     assert not client._cookies and client._credentials is None and client._open is None
     with pytest.raises(RuntimeError, match="closed"):
         client.download((25544,), tmp_path / "other")
@@ -104,11 +104,25 @@ def test_gp_hourly_spacing_and_history_once_per_selection(tmp_path):
     assert "2026-01-01T00:00:00--2026-01-02T00:00:00" in transport.calls[-1].full_url
 
 
+def test_maximum_omm_catalogue_id_is_sent_without_changing_an_existing_sidecar(tmp_path):
+    identifier = 2147483647
+    payload = json.dumps([dict(OMM, NORAD_CAT_ID=identifier)]).encode()
+    transport = Transport(b"{}", payload)
+    sidecar = tmp_path / "native.json.provenance.json"
+    sidecar.write_bytes(b"caller-owned")
+    with transport.client() as client:
+        path = client.download((identifier,), tmp_path / "native.json", history_utc=(EPOCH, END))
+    assert f"/NORAD_CAT_ID/{identifier}/" in transport.calls[-1].full_url
+    assert path.read_bytes() == payload
+    assert sidecar.read_bytes() == b"caller-owned"
+
+
 def test_tle_download_and_no_implicit_login_for_local_reuse(tmp_path):
-    transport = Transport(b"", tle_payload())
+    transport = Transport(b"", b"opaque TLE response")
     with transport.client() as client:
         client.download((25544,), tmp_path / "native.tle", format="tle")
     assert transport.calls[-1].full_url.endswith("/format/tle")
+    assert (tmp_path / "native.tle").read_bytes() == b"opaque TLE response"
 
 
 @pytest.mark.parametrize("reply", [b"", b"{}", b'""', b'  ""\n'])
@@ -182,18 +196,34 @@ def test_retry_after_and_gp_retry_respect_wait_bound(tmp_path):
 @pytest.mark.parametrize(
     "payload", [b"[]", b"login html", json.dumps(dict(OMM, NORAD_CAT_ID=1)).encode()]
 )
-def test_empty_invalid_unrequested_elements_not_published(tmp_path, payload):
+def test_opaque_provider_response_is_retained(tmp_path, payload):
     transport = Transport(b"{}", payload)
-    with transport.client() as client, pytest.raises(ValueError):
-        client.download((25544,), tmp_path / "native")
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_missing_objects_invalid_selection_and_existing_receipt(tmp_path):
-    transport = Transport(b"{}", json.dumps(OMM).encode())
     with transport.client() as client:
-        with pytest.raises(ValueError, match="incomplete"):
-            client.download((25544, 999), tmp_path / "native")
+        path = client.download((25544,), tmp_path / "native")
+    assert path.read_bytes() == payload
+
+
+@pytest.mark.parametrize(
+    ("format", "ids"),
+    [
+        ("omm", (True,)),
+        ("omm", (1.0,)),
+        ("omm", ("123",)),
+        ("omm", ([1],)),
+        ("omm", (2147483648,)),
+        ("tle", (100000,)),
+    ],
+)
+def test_invalid_catalogue_ids_fail_before_login_or_publication(tmp_path, format, ids):
+    transport = Transport()
+    with transport.client() as client, pytest.raises(ValueError, match="identifiers"):
+        client.download(ids, tmp_path / "invalid", format=format)
+    assert not transport.calls and not list(tmp_path.iterdir())
+
+
+def test_invalid_selection_and_existing_payload(tmp_path):
+    transport = Transport()
+    with transport.client() as client:
         for ids in ((), (1, 1), (0,)):
             with pytest.raises(ValueError, match="identifiers"):
                 client.download(ids, tmp_path / "invalid")
@@ -206,9 +236,10 @@ def test_missing_objects_invalid_selection_and_existing_receipt(tmp_path):
         ):
             with pytest.raises(ValueError, match="history"):
                 client.download((25544,), tmp_path / "invalid", history_utc=interval)
-        (tmp_path / "exists.provenance.json").write_text("{}")
+        (tmp_path / "exists").symlink_to(tmp_path / "missing")
         with pytest.raises(FileExistsError):
             client.download((25544,), tmp_path / "exists")
+    assert not transport.calls
 
 
 def test_request_bounds_credentials_and_response_limits(tmp_path):
@@ -238,17 +269,19 @@ def test_request_bounds_credentials_and_response_limits(tmp_path):
     assert "secret" not in str(caught.value)
 
 
-def test_default_transport_refuses_redirect_and_clears_cookie_state():
-    from orsia_data.services.space_track import _NoRedirect
-
-    with SpaceTrackClient(lambda: ("unused", "unused")) as client:
-        assert client._open is not None
-    assert (
-        _NoRedirect().redirect_request(
-            Request("https://www.space-track.org"), None, 302, "", {}, "https://evil.example"
-        )
-        is None
-    )
+def test_default_transport_refuses_login_redirect(tmp_path):
+    with patch("urllib.request.HTTPSHandler.https_open") as send:
+        response = send.return_value
+        response.code, response.msg = 302, "Found"
+        response.headers = Message()
+        response.headers["Location"] = "https://other.example/"
+        response.info.return_value = response.headers
+        with (
+            SpaceTrackClient(lambda: ("unused", "unused")) as client,
+            pytest.raises(RuntimeError, match="redirect refused"),
+        ):
+            client.download((25544,), tmp_path / "redirect")
+        send.assert_called_once()
 
 
 def test_minute_and_hour_request_limits_use_bounded_wait():
@@ -261,19 +294,3 @@ def test_minute_and_hour_request_limits_use_bounded_wait():
         with pytest.raises(RuntimeError, match="waiting budget"):
             client._login()
     assert not transport.calls
-
-
-def test_broken_satkit_installation_fails_before_credentials_or_network(tmp_path, monkeypatch):
-    import sys
-
-    transport = Transport()
-
-    def credentials():
-        pytest.fail("credentials must not be requested after a required-parser import failure")
-
-    # Simulate a broken required installation, preserving the pre-authentication boundary.
-    monkeypatch.setitem(sys.modules, "satkit", None)
-    with SpaceTrackClient(credentials, open_url=transport) as client:
-        with pytest.raises(ImportError):
-            client.download((25544,), tmp_path / "native")
-    assert not transport.calls and list(tmp_path.iterdir()) == []

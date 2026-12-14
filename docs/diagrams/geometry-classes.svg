@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="670" viewBox="0 0 1200 670" role="img" aria-label="Geometry processing diagram" aria-describedby="desc">
+<desc id="desc">Dated optical rays produce one WGS84 contact and status per ray, independently of the detector and remapping operations. Two independent remapping operations take already located data. The image branch accepts a GeolocatedImage2D or a GeolocatedImage3D and takes a RasterGrid. The footprint branch uses ValuesWithFootprints and a LocalRectilinearGrid. Both return a Raster on the supplied grid with the source value dtype and optional stencils specific to each branch. Only the footprint branch reports areas.</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#40546a" stroke-width="1.6"/></marker></defs>
+<style>
+text {fill:#172c43;font-family:system-ui,sans-serif;font-size:16px}
+.heading {font-size:21px;font-weight:650}
+.sub,.label {fill:#41566d;font-size:15px}
+.name {font-family:monospace;font-size:16px;font-weight:700}
+.box,.operation {fill:#fff;stroke:#88a0b8;stroke-width:1.5}
+.operation {fill:#e8eff7}
+.flow,.retained {fill:none;stroke:#40546a;stroke-width:1.7;marker-end:url(#arrow)}
+.flow {stroke-dasharray:6 4}
+</style>
+<rect width="1200" height="670" fill="#f9fbfd"/>
+<text x="24" y="36" class="heading">Geometry: dated ray tracing and the two remapping branches</text>
+<path d="M364 132 H420" class="flow"/>
+<path d="M782 132 H836" class="flow"/>
+<g data-qa-block="Dated optical rays">
+<rect x="24" y="76" width="340" height="110" rx="8" class="box"/>
+<text x="38" y="102" class="name">Dated optical rays</text>
+<text x="38" y="127" class="">Optical unit directions (..., 3)</text>
+<text x="38" y="148" class="">Elapsed seconds broadcast to ray axes</text>
+</g>
+<g data-qa-block="rays_to_ground">
+<rect x="420" y="76" width="362" height="110" rx="8" class="operation"/>
+<text x="434" y="102" class="name">rays_to_ground</text>
+<text x="434" y="127" class="">Also takes optical pose and surface</text>
+<text x="434" y="148" class="">geolocation.rays</text>
+</g>
+<g data-qa-block="Ray statuses and contacts">
+<rect x="836" y="76" width="340" height="110" rx="8" class="box"/>
+<text x="850" y="102" class="name">Ray statuses and contacts</text>
+<text x="850" y="127" class="">WGS84 lat, lon and ellipsoidal height</text>
+<text x="850" y="148" class="">NaN coordinates unless status is ok</text>
+</g>
+<text x="24" y="236" class="heading">Remap data that already have a source location or support</text>
+<path d="M364 326 H420" class="flow"/>
+<path d="M782 326 H836" class="flow"/>
+<path d="M364 474 H420" class="flow"/>
+<path d="M782 474 H836" class="flow"/>
+<g data-qa-block="GeolocatedImage2D">
+<rect x="24" y="269" width="340" height="114" rx="8" class="box"/>
+<text x="38" y="295" class="name">GeolocatedImage2D[P]</text>
+<text x="38" y="320" class="">Values, masks and WGS84 angles</text>
+<text x="38" y="341" class="">Also accepts GeolocatedImage3D[P]</text>
+<text x="38" y="362" class="">Target: RasterGrid (CRS, affine, shape)</text>
+</g>
+<g data-qa-block="resample_geolocated_image">
+<rect x="420" y="269" width="362" height="114" rx="8" class="operation"/>
+<text x="434" y="295" class="name">resample_geolocated_image</text>
+<text x="434" y="320" class="">Bilinear or nearest in native pixels</text>
+<text x="434" y="341" class="">Or interpolate projected centres</text>
+<text x="434" y="362" class="">remap.image.resampling</text>
+</g>
+<g data-qa-block="Raster[RasterGrid, P]">
+<rect x="836" y="269" width="340" height="114" rx="8" class="box"/>
+<text x="850" y="295" class="name">Raster[RasterGrid, P]</text>
+<text x="850" y="320" class="">Value at each target pixel centre</text>
+<text x="850" y="341" class="">Optional ImageStencils (native)</text>
+</g>
+<g data-qa-block="ValuesWithFootprints">
+<rect x="24" y="415" width="340" height="118" rx="8" class="box"/>
+<text x="38" y="441" class="name">ValuesWithFootprints[P]</text>
+<text x="38" y="466" class="">Values, validity and footprint slots</text>
+<text x="38" y="487" class="">Target: LocalRectilinearGrid</text>
+</g>
+<g data-qa-block="grid_by_footprint_overlap">
+<rect x="420" y="415" width="362" height="118" rx="8" class="operation"/>
+<text x="434" y="441" class="name">grid_by_footprint_overlap</text>
+<text x="434" y="466" class="">Normalize area weights or use weight=</text>
+<text x="434" y="487" class="">remap.footprints.gridding</text>
+</g>
+<g data-qa-block="Raster[LocalRectilinearGrid, P]">
+<rect x="836" y="415" width="340" height="118" rx="8" class="box"/>
+<text x="850" y="441" class="name">Raster[LocalRectilinearGrid, P]</text>
+<text x="850" y="466" class="">Weighted value in each target cell</text>
+<text x="850" y="487" class="">Optional CellStencils with areas</text>
+</g>
+<text x="24" y="584" class="sub">Both rasters retain the supplied grid and source value dtype P (float32 or float64), with int8 RemapStatus codes.</text>
+<text x="24" y="612" class="sub">Dashed arrow: data supplied to, or returned by, an operation.</text>
+</svg>

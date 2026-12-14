@@ -3,51 +3,51 @@ name = "orsia-workspace"
 version = "0.1.0"
 description = "Development workspace for reusable Orsia scientific libraries"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.15"
 dependencies = []
 
 [tool.uv]
 package = false
 
+# CPython resolves extension symbols at import time. The SASKTRAN2 2026.11
+# source build on free-threaded macOS does not pass these Darwin linker flags.
+[tool.uv.extra-build-variables.sasktran2]
+CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS = "-C link-arg=-undefined -C link-arg=dynamic_lookup"
+CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS = "-C link-arg=-undefined -C link-arg=dynamic_lookup"
+
 [tool.uv.workspace]
-members = ["libs/orsia-geometry", "libs/orsia-numerics", "libs/orsia-uncertainty", "libs/orsia-radiative", "libs/orsia-data", "libs/orsia-instruments", "libs/orsia-inverse", "libs/orsia-dispersion", "libs/orsia-scene"]
+members = ["libs/orsia-foundations", "libs/orsia-atmosphere", "libs/orsia-data", "libs/orsia-geometry", "libs/orsia-dispersion", "libs/orsia-instrument", "libs/orsia-inverse", "libs/orsia-observations", "libs/orsia-radiative", "libs/orsia-registration", "libs/orsia-scene", "libs/orsia-spectroscopy"]
 
 [tool.uv.sources]
-orsia-geometry = { workspace = true }
-orsia-numerics = { workspace = true }
-orsia-uncertainty = { workspace = true }
-orsia-radiative = { workspace = true }
 orsia-data = { workspace = true }
-orsia-instruments = { workspace = true }
-orsia-inverse = { workspace = true }
-orsia-dispersion = { workspace = true }
-orsia-scene = { workspace = true }
+orsia-geometry = { workspace = true }
+orsia-atmosphere = { workspace = true }
+orsia-spectroscopy = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "sasktran2==2026.11.0",
+    "ipykernel>=7,<8",
+    "nbclient>=0.10,<0.11",
+    "matplotlib>=3.10,<4",
     "coverage[toml]>=7.14,<8",
-    "numpy>=2.3,<3",
     "pyrefly>=1.3.1,<2",
     "pytest>=8.4,<10",
     "pytest-cov>=7.1,<8",
-    "pybind11==3.0.2",
+    "pytest-xdist>=3.8,<4",
     "ruff>=0.16.7,<0.17",
-    "scipy>=1.16,<2",
-    "sasktran2==2026.10.0",
-    "satkit==0.24.1",
-    "xarray>=2026.1,<2027",
-    "cdsapi>=0.7,<0.8",
-    "ipykernel>=7,<8",
-    "nbclient>=0.10,<0.11",
-    "nbformat>=5.10,<6",
-    "matplotlib>=3.10,<4",
-    "python-dotenv>=1,<2",
-    "pydantic>=2.12,<3",
+    "lizard==1.26.1",
+    "orsia-atmosphere",
+    "orsia-data[stac,weather,imagery,terrain,orbits,solar,spectroscopy,tips]",
+    "orsia-geometry",
+    "orsia-spectroscopy",
 ]
 
 [tool.ruff]
 target-version = "py314"
 line-length = 100
+src = [".", "libs/*/src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
@@ -55,23 +55,21 @@ preview = true
 explicit-preview-rules = true
 extend-select = ["D100", "D101", "D102", "D103", "D104", "D200", "D201", "D202", "D205", "D400", "D403", "D404", "D415", "D417", "DOC201", "DOC202", "DOC402", "DOC403", "DOC501"]
 
-# Documentation rules cover maintained library sources; tests, scripts and notebook
-# companions keep the existing E/F/I/UP/B checks without imposing API documentation.
+# Documentation rules cover maintained library sources; tests and scripts are exempt.
 [tool.ruff.lint.per-file-ignores]
 "scripts/**/*.py" = ["D", "DOC"]
-"notebooks/support/**/*.py" = ["D", "DOC"]
 "tests/**/*.py" = ["D", "DOC"]
 "libs/*/tests/**/*.py" = ["D", "DOC"]
 
 [tool.pytest.ini_options]
-# Notebook companions are workspace namespace modules, not installed packages.
-pythonpath = ["."]
-testpaths = ["tests", "libs/orsia-geometry/tests", "libs/orsia-numerics/tests", "libs/orsia-uncertainty/tests", "libs/orsia-radiative/tests", "libs/orsia-data/tests", "libs/orsia-instruments/tests", "libs/orsia-inverse/tests", "libs/orsia-dispersion/tests", "libs/orsia-scene/tests"]
+# Include the workspace scripts and shared test helpers.
+pythonpath = [".", "tests"]
+testpaths = ["tests", "libs/orsia-foundations/tests", "libs/orsia-atmosphere/tests", "libs/orsia-data/tests", "libs/orsia-geometry/tests", "libs/orsia-dispersion/tests", "libs/orsia-instrument/tests", "libs/orsia-inverse/tests", "libs/orsia-observations/tests", "libs/orsia-radiative/tests", "libs/orsia-registration/tests", "libs/orsia-scene/tests", "libs/orsia-spectroscopy/tests"]
 addopts = "-ra --cov --cov-config=pyproject.toml --cov-report=term-missing"
 
 [tool.coverage.run]
 branch = true
-source = ["libs/orsia-geometry/src", "libs/orsia-numerics/src", "libs/orsia-uncertainty/src", "libs/orsia-radiative/src", "libs/orsia-data/src", "libs/orsia-instruments/src", "libs/orsia-inverse/src", "libs/orsia-dispersion/src", "libs/orsia-scene/src"]
+source = ["libs/orsia-foundations/src", "libs/orsia-atmosphere/src", "libs/orsia-data/src", "libs/orsia-geometry/src", "libs/orsia-dispersion/src", "libs/orsia-instrument/src", "libs/orsia-inverse/src", "libs/orsia-observations/src", "libs/orsia-radiative/src", "libs/orsia-registration/src", "libs/orsia-scene/src", "libs/orsia-spectroscopy/src"]
 relative_files = true
 
 [tool.coverage.report]
@@ -79,6 +77,20 @@ fail_under = 90
 precision = 2
 
 [tool.pyrefly]
-project-includes = ["scripts/**/*.py", "notebooks/support/prepare_five_band.py", "notebooks/support/prepare_five_band_enriched.py", "notebooks/support/replay_instrument_response.py", "notebooks/support/spatial_scene.py", "notebooks/support/terrain.py", "tests/**/*.py", "libs/*/src/**/*.py", "libs/*/tests/**/*.py"]
-search-path = ["libs/orsia-radiative/tests", "libs/orsia-data/tests", "libs/orsia-instruments/tests", "libs/orsia-dispersion/tests", "libs/orsia-scene/tests", "scripts", "tests"]
+search-path = ["tests"]
+project-includes = ["scripts/**/*.py", "tests/**/*.py", "libs/*/src/**/*.py", "libs/*/tests/**/*.py"]
 python-version = "3.14"
+
+[tool.orsia-complexity]
+baseline = "tests/complexity-baseline.json"
+
+[tool.orsia-complexity.limits]
+ccn = 20
+nloc = 150
+parameters = 8
+
+[tool.orsia-complexity.scope]
+roots = ["libs/*/src", "libs/*/tests", "tests", "scripts"]
+suffixes = [".py", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp"]
+# Outputs, environments and third-party dependencies live outside these roots.
+exclude = ["**/__pycache__/**", "**/build/**", "**/vendor/**", "**/generated/**"]

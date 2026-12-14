@@ -1,105 +1,29 @@
 # Orsia Inverse
 
-`orsia-inverse` provides physics-independent estimation and uncertainty calculations for caller-defined models. It covers nonlinear Gaussian fitting, rank-aware linear inversion, local information and target uncertainty, mean-normalized spectral contrasts, shared spectral offsets, correlated scalar fields and compensated spatial detection. The package depends on NumPy, SciPy and Orsia Uncertainty. Callers supply physical predictions, coordinates, covariance models, masks and decision criteria.
+`orsia_inverse.information.local_information` computes the information provided by a set of measurements at a reference state, without needing observed values. Supply the Jacobian in physical units, a covariance aligned with its rows, and one `StateParameter` per column. Each parameter declares the unit and scale of a physical change.
 
-## Architecture
+The result reports the data precision before truncation, the singular values of the whitened and scaled Jacobian, and the rank and directions above the supplied threshold. The directions are in scaled state coordinates. Multiply each component by its parameter scale to express a perturbation in physical coordinates. If no rows are supplied or the covariance cannot be whitened, the function returns a reason instead of a rank. The precision and directions quantify information about the reference state under the supplied covariance, not mission accuracy.
 
-![Inverse capabilities and their shared numerical contracts: nonlinear estimation and diagnostics use QuadraticPrior, the contrast module includes shared-offset estimation, and linear, field and detection methods expose independent entry points.](docs/diagrams/architecture.svg)
+`orsia_inverse.fit.fit_state` adjusts the state with fixed covariance, optional bounds and a quadratic prior. The predictor supplies the values and their physical-state Jacobian on the same measurement rows throughout the fit. SciPy's trust-region reflective solver (`least_squares`, `method="trf"`) controls the steps and can move the starting point slightly inside a bound. If the predictor returns `None`, the fit stops with `initial_unpredictable` at the first evaluation or `trial_unpredictable` at a later evaluation. The budget counts predictor calls, including the failed call.
 
-The application selects the required capabilities. Within the package, solid arrows point from a consumer to a shared capability or contract; the dashed arrow shows a `GaussianEstimate` passed explicitly by the caller to `retrieval_diagnostics`. Both nonlinear methods and local diagnostics use `QuadraticPrior`. The independent `linear.py` path returns rank and resolution diagnostics with its estimate. The outer arrows show application calls and package-level numerical dependencies. [Full-size SVG](docs/diagrams/architecture.svg) · [PNG](docs/diagrams/architecture.png) · [Editable Draw.io source](docs/diagrams/architecture.drawio).
+For a full-rank interior solution, `gauss_newton_covariance` is the inverse local curvature including the prior, and `observation_gain` describes the response to a perturbation of the measurements. The contribution of measurement noise is `G C Gᵀ`, which can differ from the inverse curvature. These are local diagnostics, not a guarantee of accuracy near the limits of the predictor domain.
 
-## Nonlinear estimation
+## Fit local and shared parameters
 
-`solve_map` and `solve_damped_gaussian` fit caller-defined predictions with fixed Gaussian covariance and an optional quadratic prior. Both accept either separate prediction/Jacobian callbacks or a fused `evaluate(q)` returning both. They return an immutable `GaussianEstimate` with a nested `FitTermination`; `retrieval_diagnostics` separately computes local ranks, posterior covariance, gain and averaging kernel.
+`orsia_inverse.blocks.fit_blocks` fits a `BlockProblem` with one `MeasurementBlock` per group of observations. Each predictor receives the physical coordinates selected by `state_columns`, in that order. Reuse an index to share a coordinate across blocks. Each block retains a snapshot of its observations and uses the same fixed covariance to whiten the residual and Jacobian at every evaluation. The fit assumes zero cross-covariance between blocks. It assembles the scaled derivatives and optional prior rows in a sparse Jacobian and calls `solve_sparse`.
 
-`solve_map` offers SciPy TRF with bounds or LM with unbounded states and sufficient augmented residuals. `solve_damped_gaussian` supports unbounded states, diagonal damping, trial rejection and stationary-step checks. Both methods use the same half-squared Gaussian objective and prior. Numerical damping is excluded from posterior information.
+`fit_blocks` returns a `BlockFitSolution` or a `BlockFitRejection`. Both report `stop_reason` and `evaluations`. The evaluation budget counts joint evaluations, including a failed attempt. Only a solution provides `state` in physical units, `cost` and `active_bounds`.
 
-Callers with explicit tangents can implement `jac(q)` as `orsia_numerics.tangents.jacobian(tangent, q, block_size=...)[1]`; the solver expects the derivative array alone. Numerics is an optional caller dependency for this composition. See the [tangent callback contract](../orsia-numerics/docs/tangents.md#python-contract) and the [fit rules](#fit-and-diagnostic-rules) for shapes, ownership and numerical limits.
+On rejection, `failed_block_id` identifies the block whose whitening or prediction failed. It is `None` for other failures. If whitening fails, the fit stops before calling any predictors. If a predictor returns `None`, the fit stops without dropping rows and reports `initial_unpredictable` at the first evaluation or `trial_unpredictable` at a later evaluation.
 
-### Minimal example
+By default, predictors run sequentially. With a caller-owned thread executor, predictors must support concurrent calls. `max_in_flight` limits the number of submitted blocks awaiting assembly. The fit assembles results and reports failures in block order.
 
-Run the example with this distribution and its dependencies installed, or in the [Orsia development environment](../../README.md#development-environment). Fit a dimensionless log-amplitude to two synthetic DN observations with unit diagonal variances.
+`orsia_inverse.fit.solve_sparse` minimizes a prepared sum of squares. Supply a callback that returns the residual vector and its CSR Jacobian together, plus the initial state and bounds in the same solver coordinates. The caller establishes the scaling and the residual construction, including any whitening and prior terms. The solver uses trust-region reflective steps with LSMR, except for a single coordinate, which uses an exact one-column solve. The result reports the converged state, cost, active bounds and stopping criterion, or a rejection without a state. The sparse solve does not compute rank or uncertainty diagnostics.
 
-```python
-import numpy as np
-from orsia_inverse import retrieval_diagnostics, solve_map
-from orsia_uncertainty import factor_covariance
+## Consolidate correlated estimates
 
+Use `orsia_inverse.consolidation.consolidate_estimates` when each local estimate directly measures one state coordinate. A single `MeasurementBlock` with N estimates and N coordinates reserves N² Jacobian entries, even for an identity predictor. Consolidation instead applies the supplied `Covariance` to vectors. Use a sparse factor or a projected covariance to avoid a dense covariance allocation.
 
-def fun(q):
-    return np.array([np.exp(q[0]), 2.0 * np.exp(q[0])])
+Supply the finite vector `estimates` (`y`), its centered covariance `C` and a CSR `penalty` matrix `R` with one column per estimate in the same order. The application selects valid cells, transforms the estimates and covariance to the same coordinates and scales each penalty row to give a dimensionless residual. The fit has no bounds. It minimizes half the sum of the squared correction in the covariance metric and `||R x||²`. If `C` is singular, the correction must lie in its range.
 
-
-def jac(q):
-    return fun(q)[:, None]  # (observations, state)
-
-
-estimate = solve_map(
-    fun,
-    jac,
-    np.array([2.0, 4.0]),
-    np.zeros(1),
-    observation_factor=factor_covariance(np.ones(2), method="cholesky"),
-)
-assert estimate.termination.success
-np.testing.assert_allclose(estimate.state, [np.log(2.0)])
-diagnostics = retrieval_diagnostics(estimate)
-assert diagnostics.available, diagnostics.reason
-np.testing.assert_allclose(diagnostics.posterior_covariance, [[0.05]])
-print(round(estimate.state.item(), 6), round(diagnostics.posterior_covariance.item(), 6))
-```
-
-Expected output: `0.693147 0.05`. The variance is the local Gauss-Newton approximation in the fitted log coordinate.
-
-### Fit and diagnostic rules
-
-- `fun(q)` returns model values `(m,)`; `jac(q)` returns `dF/dq` `(m,n)`. Supply derivatives, priors and bounds in the actual fitted coordinates. Residual sign is `F(q)-y`.
-- Numerical arrays are finite float64. Prepare observation weighting with `orsia_uncertainty.factor_covariance`. Supply an optional `QuadraticPrior(mean, precision_root)`, `prior_from_covariance(mean, factor)` or `prior_from_precision(mean, precision)`. Rectangular or rank-deficient roots provide partial regularization. Coordinates and units remain caller-owned.
-- Callables must be deterministic and non-mutating; keep outputs stable during return/snapshot. Model exceptions propagate. Only `TrialDomainError` rejects a known unsupported trial in the damped method; malformed outputs raise `ValueError`. All initial-state errors propagate.
-- Check `estimate.termination.success` separately from diagnostic `available` and `reason`. Failed termination, backend-active bounds or deficient augmented rank prevent a posterior; no truncated inverse is supplied.
-
-## Rank-aware linear estimation
-
-`solve_linear(matrix, observations, covariance=..., valid=..., rcond=..., max_bytes=...)` accepts a finite `(read,state)` model and supplied variances or full covariance. Missing observations can be excluded with a Boolean mask; correlations among retained observations are preserved. Covariance whitening uses Orsia Uncertainty. The explicit memory budget is checked before dense factorization.
-
-The returned `LinearEstimate` contains the minimum-norm state, estimator sampling covariance, signed resolution matrix, gain, singular values, rank, condition, usable-read mask and coordinate identifiability. Rank-deficient systems have infinite condition. Null-space components follow the minimum-norm convention, and their true uncertainty is unconstrained. Zero sampling covariance in those directions describes the estimator convention rather than knowledge of the true state. The physical model and state scaling remain caller responsibilities. See the [joint instrument example](../orsia-instruments/docs/spectral-imagers.md#two-beam-separate-detectors-and-a-joint-inverse) for supplied electron covariance and retained native port order.
-
-## Local information and target uncertainty
-
-[`orsia_inverse.diagnostics`](src/orsia_inverse/diagnostics.py) exposes `local_gaussian_information(jacobian, observation_factor, prior=..., ...)` for a supplied unconstrained linearization. It shares the undamped information calculation and rank policy with `retrieval_diagnostics`. The caller establishes whether the local unconstrained model is appropriate.
-
-`linear_target_uncertainty(design, observation_factor, target, prior=..., ...)`, in the same module, evaluates a linear quantity `target.T @ state`. It returns a `LinearTargetUncertainty` mapping containing the posterior covariance, measurement weights `target.T @ gain` and standard uncertainty `sqrt(target.T @ posterior @ target)`. A unit basis vector selects one state coordinate. Deficient augmented rank raises `numpy.linalg.LinAlgError`. See the [information and transport reference](docs/estimation.md#local-diagnostics-and-source-transport) for storage limits and the distinction between posterior and actual-source covariance.
-
-Instrument channel selection and `ChannelSearchResult` belong to [`orsia_instruments.channels`](../orsia-instruments/src/orsia_instruments/channels.py). An application can use the target uncertainty in the evaluation callback supplied to `refine_channels`; Inverse operates on the resulting numerical model.
-
-## Mean-normalized channel contrasts
-
-`orsia_inverse.contrast.helmert_basis(channel_count)` returns a writable float64 `(channel, channel-1)` orthonormal zero-mean basis for at least three channels. Column `k-1` has `k` entries `1/sqrt(k*(k+1))`, followed by `-k/sqrt(k*(k+1))` and zeros. `normalized_contrast(signal, covariance=None)` returns contrasts of `signal / mean(signal)`, their derivative with respect to the original signal and optional first-order covariance transport. The signal must be a finite vector with positive mean. A supplied covariance must use the same channel order and squared signal units. The contrasts are dimensionless; the derivative has inverse signal units. Returned arrays are independent writable float64 buffers. The caller keeps borrowed inputs stable during each call.
-
-Mean normalization removes common amplitude within this observable. The covariance transport describes its local linearization. The application retains its parameterization, damping, stopping rules and calibration procedure when using these contrasts in an estimator.
-
-### Shared spectral offsets
-
-The same [`orsia_inverse.contrast`](src/orsia_inverse/contrast.py) module estimates one additive correction in normalized contrasts shared by preselected spectra. `estimate_shared_contrast_offset` receives matching measurements and predictions `(pixel,band)` and conditional covariances `(pixel,band,band)`. It returns a `SharedContrastOffset` mapping with zero-mean relative channel correction, contrast correction, common contrast covariance and convergence diagnostics.
-
-The application owns selection, two-pass processing and variance bookkeeping. The returned covariance represents a common error source across corrected spectra. Too few selected pixels return zero correction, NaN covariance and `converged=False`.
-
-## Correlated scalar fields
-
-[`orsia_inverse.spatial.solve_correlated_field`](src/orsia_inverse/spatial.py) receives selected scalar coordinates, a covariance action and diagonal, and a sparse regularization operator. `masked_second_difference_operator` constructs unscaled mask-contained second differences and selected C-order indices separately. Physical-coordinate conversion, masks and regularization strength remain caller choices.
-
-The solver returns a `CorrelatedFieldEstimate` mapping with the estimated coordinates, data and curvature costs, and nested convergence diagnostics. It uses checked nested preconditioned conjugate gradients; failed inner covariance solves raise `ValueError`, while outer exhaustion returns `converged=False`.
-
-## Compensated spatial detection
-
-[`orsia_inverse.detection.scan_compensated_apertures`](src/orsia_inverse/detection.py) evaluates signed core-minus-annulus contrasts on a scalar field. The caller supplies the field, valid-sample mask and a covariance quadratic-form callback that receives selected flat C-order indices and signed aperture weights. The returned `ApertureContrast` mapping contains score, uncertainty and support maps, plus the strongest supported contrast and its zero-based row and column. Optional variance contributions can retain signed cross terms.
-
-`aperture_scorer` prepares repeated score maps with fixed support and uncertainty. `calibrate_null_threshold` selects an order-statistic threshold from independent null calibration maxima; subsequent detection uses strict exceedance. Callers retain false-alarm targets, calibration/validation population separation and campaign reporting. The field and detection methods use numerical inputs without importing physical models or Instruments.
-
-## Read next
-
-- [Estimation and diagnostics reference](docs/estimation.md): module ownership, derivative checks, conditioning, bounds and uncertainty transport.
-
-## Verification scope
-
-Run `devbox run -- just --justfile tests/justfile pytest libs/orsia-inverse/tests` from the workspace root. Numerical success and synthetic regressions leave physical model validity, nonlinear statistical coverage and atmospheric retrieval performance unqualified.
+The solver starts conjugate gradients at zero and solves `(I + R C Rᵀ) z = R y` on the penalty rows. With `g = Rᵀ z`, it computes `state = y - C g`, `data_cost = gᵀ C g / 2` and `penalty_cost = ||R state||² / 2`. The result reports the iteration count and `relative_residual = ||R state - z|| / ||R y||`. When `R y` is zero, the state stays at `y` and the relative residual is zero. The solver allows up to `max_iterations` steps (default 1000). If the recomputed relative residual exceeds `relative_tolerance` (default `1e-10`), it raises `numpy.linalg.LinAlgError` without returning a solution.
