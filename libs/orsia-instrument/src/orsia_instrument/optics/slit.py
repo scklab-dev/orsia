@@ -21,7 +21,7 @@ from ..components import (
 )
 from ..projection import active_rectangle_m
 from ..psf import GaussianPSF, IdealPointImage, gaussian_pixel_fraction, image_transitions
-from .optical_instrument import (
+from .model import (
     FieldWindow,
     PixelOpticalSupport,
     SpectralKnots,
@@ -34,7 +34,7 @@ from .optical_instrument import (
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class SlitSpectrometer:
+class SlitOptics:
     """Model geometric slit selection, linear dispersion and a detector-plane PSF.
 
     The slit is in the objective's ideal focal plane, with no blur before the slit.

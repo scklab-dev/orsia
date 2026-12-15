@@ -24,7 +24,7 @@ from orsia_instrument import (
     OPDStrip,
     PixelAddress,
     StripOPD,
-    TwoBeamInterferometer,
+    TwoBeamOptics,
     optical_response,
 )
 
@@ -40,7 +40,7 @@ FPA = Detector("single", (1, 5), (0.001, 0.001), 0.5)
 
 
 def test_reversing_one_output_port_reverses_only_its_native_columns():
-    instrument = TwoBeamInterferometer(
+    instrument = TwoBeamOptics(
         opd_m=StripOPD((OPDStrip((-0.001, 0), 0), OPDStrip((0, 0.001), -4e-7))),
         plus_port=PLUS,
         minus_port=MINUS,
@@ -81,7 +81,7 @@ def test_reversing_one_output_port_reverses_only_its_native_columns():
 
 def test_asymmetric_output_blur_uses_the_common_ray_opd_before_routing():
     psf = GaussianPSF((0.0006, 0.0006), 4)
-    instrument = TwoBeamInterferometer(
+    instrument = TwoBeamOptics(
         opd_m=StripOPD((OPDStrip((-0.001, 0), 0), OPDStrip((0, 0.001), 4e-7))),
         plus_port=replace(PLUS, optical_psf=psf),
         minus_port=MINUS,
@@ -117,7 +117,7 @@ def test_asymmetric_output_blur_uses_the_common_ray_opd_before_routing():
 
 
 def test_uncollected_output_and_inactive_area_are_not_redistributed():
-    instrument = TwoBeamInterferometer(opd_m=100.0, minus_port=MINUS, visibility=0)
+    instrument = TwoBeamOptics(opd_m=100.0, minus_port=MINUS, visibility=0)
     detector = Detector("gap", FPA.shape_rc, FPA.pitch_xy_m, 1, active_size_xy_m=(0.0008, 0.001))
     rays = np.array([[-0.005, 0, 1], [0, 0, 1]], dtype=np.float64)
     rays /= np.linalg.norm(rays, axis=1, keepdims=True)
@@ -147,7 +147,7 @@ def _support(instrument, pixel, dtype=np.float64):
 
 
 def test_support_splits_a_pixel_across_opd_edges_and_uses_final_bands():
-    instrument = TwoBeamInterferometer(
+    instrument = TwoBeamOptics(
         opd_m=StripOPD((OPDStrip((-0.0004, 0), 0), OPDStrip((0, 0.0004), -1e-5))),
         plus_port=replace(PLUS, optical_axis_rc=(0, 0)),
     )
@@ -168,7 +168,7 @@ def test_support_splits_a_pixel_across_opd_edges_and_uses_final_bands():
 
 def test_spectral_calibration_prepares_both_tables_without_mutating_them():
     obj = SpectralCurve(np.array([760, 1050], dtype=np.float64), np.ones(2, dtype=np.float64))
-    instrument = TwoBeamInterferometer(opd_m=0, plus_port=PLUS, transmission=TRANSMISSION)
+    instrument = TwoBeamOptics(opd_m=0, plus_port=PLUS, transmission=TRANSMISSION)
     entrance = replace(ENTRANCE, transmission=obj)
     prepared_entrance, prepared, knots = instrument.spectral_calibration(
         entrance, working_dtype=np.float32
@@ -197,7 +197,7 @@ def test_float32_support_merges_coincident_strip_and_blur_transitions():
             OPDStrip((edge, 0.0015), 8e-7),
         )
     )
-    instrument = TwoBeamInterferometer(opd_m=law, plus_port=output)
+    instrument = TwoBeamOptics(opd_m=law, plus_port=output)
     windows = _support(instrument, (0, 0), np.float32).field_windows
     x_bounds = sorted({window.x_bounds_m for window in windows})
     assert x_bounds == [strip.x_bounds_m for strip in law.strips]
@@ -211,7 +211,7 @@ def test_high_opd_charge_matches_wavenumber_integral_in_one_native_image():
     opd_m, visibility = 1.8e-3, 0.93
     plus = replace(PLUS, column_bounds=(0, 1), optical_axis_rc=(0, 0))
     minus = replace(MINUS, column_bounds=(2, 3), optical_axis_rc=(0, 2))
-    instrument = TwoBeamInterferometer(
+    instrument = TwoBeamOptics(
         opd_m=opd_m,
         plus_port=plus,
         minus_port=minus,
@@ -276,7 +276,7 @@ def test_high_opd_charge_matches_wavenumber_integral_in_one_native_image():
 )
 def test_invalid_characterisation_is_rejected(changes, match):
     with pytest.raises(ValueError, match=match):
-        replace(TwoBeamInterferometer(opd_m=0, plus_port=PLUS), **changes)
+        replace(TwoBeamOptics(opd_m=0, plus_port=PLUS), **changes)
 
 
 def test_opd_law_rejects_empty_discontinuous_and_invalid_strips():
@@ -304,7 +304,7 @@ def test_invalid_output_port_is_rejected(changes, match):
 
 
 def test_unresolved_or_unbounded_fringes_fail_explicitly():
-    instrument = TwoBeamInterferometer(opd_m=100.0, plus_port=PLUS)
+    instrument = TwoBeamOptics(opd_m=100.0, plus_port=PLUS)
     ray = np.array([-0.005, 0, 1], dtype=np.float64)
     ray /= np.linalg.norm(ray)
     for dtype, match in ((np.float32, "working_dtype"), (np.float64, "candidate knots")):

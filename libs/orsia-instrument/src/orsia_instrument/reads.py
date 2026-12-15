@@ -51,6 +51,10 @@ class MeasurementStatus(IntEnum):
     MASKED_SOURCE = 11
     AMBIGUOUS = 12
     UNPLACED = 13
+    UNKNOWN_STATE = 14
+    STATE_MISMATCH = 15
+    REGISTRATION_FAILED = 16
+    RECONSTRUCTION_FAILED = 17
 
 
 @dataclass(frozen=True, slots=True, eq=False)

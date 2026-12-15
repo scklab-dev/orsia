@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from pyproj import CRS, Transformer
 from pyproj.exceptions import ProjError
-from shapely import MultiPolygon, Polygon, area, intersection, union_all
+from shapely import MultiPolygon, Polygon, STRtree, area, intersection, union_all
 
 from .remap.grids.affine import RasterGrid, _prepare_transform, _transform_xy
 
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AreaCoverage",
+    "CellIntersections",
     "CoverageStatus",
     "FootprintOverlap",
     "PixelFootprintStatus",
@@ -414,3 +415,49 @@ def _snapshot[A: np.ndarray](array: A) -> A:
     retained = array.copy(order="C")
     retained.setflags(write=False)
     return retained
+
+
+class CellIntersections:
+    """Measure projected source overlaps and common coverage of a raster cell."""
+
+    def __init__(self, source: PixelFootprints, target: RasterGrid):
+        """Project `source` contours to the metric plane of `target` once.
+
+        Raises:
+            ValueError: The target has no usable metric area.
+        """
+        crs = metric_area_crs(target.crs)
+        polygons, status = project_regions(source, crs, 0, len(source.status))
+        polygons[status != CoverageStatus.COMPLETE] = None
+        self._source = polygons
+        self._index = STRtree(polygons)
+        self._cells, codes = project_regions(target, crs, 0, prod(target.shape))
+        if np.any(codes != CoverageStatus.COMPLETE):
+            raise ValueError("unusable target cell")
+
+    def fractions(self, cell: int) -> dict[int, float]:
+        """Measure positive intersections with row-major `cell`.
+
+        Returns:
+            Source position to fraction of cell area, excluding unknown footprints.
+        """
+        polygon = self._cells[cell]
+        positions = np.sort(self._index.query(polygon))
+        areas = area(intersection(polygon, self._source[positions]))
+        return {
+            int(i): float(a / polygon.area) for i, a in zip(positions, areas, strict=True) if a > 0
+        }
+
+    def common(self, cell: int, groups: Sequence[Sequence[int]]) -> float:
+        """Intersect `cell` with each union of admitted source positions in `groups`.
+
+        Returns:
+            Fraction of the target covered by every group. Empty groups give zero.
+        """
+        polygon = self._cells[cell]
+        covered = polygon
+        for group in groups:
+            if not group or covered.is_empty:
+                return 0.0
+            covered = intersection(covered, union_all(self._source[list(group)]))
+        return min(1.0, float(covered.area / polygon.area)) if groups else 0.0

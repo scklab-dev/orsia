@@ -1,6 +1,6 @@
 """Evaluate optical origins and axes directly in ITRF or compose a fixed platform mount."""
 
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from orsia_foundations.arrays import Float64Vector, FloatCube, FloatDenseMatrix
-    from orsia_foundations.pose import EarthFrame, OpticalFrame, PoseTrack, Rotation3, Vector3
+    from orsia_foundations.pose import EarthFrame, PoseTrack, Rotation3, Vector3
     from orsia_foundations.time import TimeInterval
     from orsia_geometry.frames import CartesianStates, Frame
 
@@ -49,14 +49,11 @@ class OpticalPoseModel:
 
     `pose_at` accepts an arbitrary float64 (N,) batch at `validity.epoch`, returning
     geocentric origins in metres (N, 3) and optical-to-ITRF rotations (N, 3, 3).
-    `optical_frame` identifies the input axes of those rotations.
     Keep the callback's configuration stable while using the model.
     """
 
     validity: TimeInterval
     pose_at: PoseAt
-    _: KW_ONLY
-    optical_frame: OpticalFrame
 
     @property
     def earth_frame(self) -> EarthFrame:
@@ -97,7 +94,6 @@ class OpticalPoseModel:
         mount: OpticalMount,
         *,
         frame: Frame,
-        optical_frame: OpticalFrame,
     ) -> OpticalPoseModel:
         """Compose a trajectory and platform-to-frame attitude with a fixed mount.
 
@@ -105,7 +101,6 @@ class OpticalPoseModel:
         transformation are valid. Trajectory states must match the query's frame, epoch
         and times. ITRF sources need no Earth orientation data. Other sources
         use SatKit's Earth orientation data for the rotation to ITRF.
-        `optical_frame` identifies the input axes of `mount.optical_to_platform`.
 
         Returns:
             A pose that evaluates the composed optical origin and axes in ITRF.
@@ -141,7 +136,7 @@ class OpticalPoseModel:
             )
             return np.einsum("nij,nj->ni", terrestrial, origin), terrestrial @ rotation
 
-        return cls(validity, compose, optical_frame=optical_frame)
+        return cls(validity, compose)
 
 
 def nadir_motion(pose_track: PoseTrack, interval: TimeInterval) -> tuple[float, float]:

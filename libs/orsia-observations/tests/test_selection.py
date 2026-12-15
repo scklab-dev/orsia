@@ -10,12 +10,52 @@ from observation_read_support import reads
 from orsia_foundations.covariance import Covariance
 from orsia_foundations.measurement import MeasurementSpace
 from orsia_foundations.radiometry import PredictionStatus
+from orsia_instrument.errors import JointErrors
+from orsia_instrument.products import L1B, Measurement, RadianceComponent
 from orsia_instrument.reads import MeasurementStatus
 from orsia_observations.selection import (
     MeasurementSelection,
     SelectionRejection,
     select_measurements,
 )
+
+
+def test_select_valid_components_of_an_incomplete_external_l1b():
+    unit = "W m^-2 sr^-1"
+
+    class Response:
+        space = MeasurementSpace(("component",), (3,), "radiance", unit)
+        domain = np.array([True, False, True])
+
+        def predict(self, field, positions=None):
+            assert positions is not None
+            return positions + 7.0, np.zeros(len(positions), dtype=np.uint8)
+
+    measurement = Measurement(
+        (0, 0),
+        0.0,
+        (
+            RadianceComponent("a", 8.0, MeasurementStatus.VALID),
+            RadianceComponent("b", np.nan, MeasurementStatus.MISSING_READ),
+            RadianceComponent("c", 12.0, MeasurementStatus.VALID),
+        ),
+        True,
+    )
+    errors = JointErrors(
+        np.array([1, np.nan, 3], dtype=np.float64),
+        np.array([[4, np.nan, -1], [np.nan, np.nan, np.nan], [-1, np.nan, 9]], dtype=np.float64),
+    )
+    product = L1B((measurement,), unit, Response(), errors)
+    selected = select_measurements(product, [2, 1, 0])
+    assert isinstance(selected, MeasurementSelection)
+    np.testing.assert_array_equal(selected.y, [12, 8])
+    np.testing.assert_array_equal(selected.signed_bias, [3, 1])
+    assert selected.covariance is not None and selected.response is not None
+    np.testing.assert_array_equal(selected.covariance.to_dense(max_bytes=32), [[9, -1], [-1, 4]])
+    np.testing.assert_array_equal(selected.response.predict(cast(Any, None))[0], [9, 7])
+    assert selected.excluded_status.tolist() == [MeasurementStatus.MISSING_READ]
+    assert selected.read_projection is None and not measurement.complete
+    assert isinstance(select_measurements(product, [1]), SelectionRejection)
 
 
 def test_select_applies_same_permutation_to_values_bias_covariance_and_response():

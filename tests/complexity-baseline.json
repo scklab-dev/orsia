@@ -12,26 +12,23 @@
     "libs/orsia-geometry/src/orsia_geometry/orbit/propagation/numerical.py::NumericalPropagator.__init__#1": {
       "parameters": 9
     },
-    "libs/orsia-instrument/src/orsia_instrument/instruments/filter_based_imager.py::FilterBasedImager.transmittance#1": {
+    "libs/orsia-instrument/src/orsia_instrument/optics/filter_based.py::FilterBasedImager.transmittance#1": {
       "parameters": 9
     },
-    "libs/orsia-instrument/src/orsia_instrument/instruments/optical_instrument.py::OpticalInstrument.transmittance#1": {
+    "libs/orsia-instrument/src/orsia_instrument/optics/model.py::OpticalInstrument.transmittance#1": {
       "parameters": 9
     },
-    "libs/orsia-instrument/src/orsia_instrument/instruments/partially_sampled_interferometer.py::PartiallySampledInterferometer.transmittance#1": {
+    "libs/orsia-instrument/src/orsia_instrument/optics/multi_channel.py::MultiChannelOptics.transmittance#1": {
       "parameters": 9
     },
-    "libs/orsia-instrument/src/orsia_instrument/instruments/slit_spectrometer.py::SlitSpectrometer.transmittance#1": {
+    "libs/orsia-instrument/src/orsia_instrument/optics/slit.py::SlitOptics.transmittance#1": {
       "parameters": 9
     },
-    "libs/orsia-instrument/src/orsia_instrument/instruments/spatial_heterodyne_spectrometer.py::SpatialHeterodyneSpectrometer.transmittance#1": {
+    "libs/orsia-instrument/src/orsia_instrument/optics/spatial_heterodyne.py::SpatialHeterodyneOptics.transmittance#1": {
       "parameters": 9
     },
-    "libs/orsia-instrument/src/orsia_instrument/instruments/two_beam_interferometer.py::TwoBeamInterferometer.transmittance#1": {
+    "libs/orsia-instrument/src/orsia_instrument/optics/two_beam.py::TwoBeamOptics.transmittance#1": {
       "parameters": 9
-    },
-    "libs/orsia-instrument/src/orsia_instrument/readout.py::simulate_reads#1": {
-      "parameters": 10
     },
     "libs/orsia-instrument/tests/test_generic_camera.py::SplitLight.transmittance#1": {
       "parameters": 9

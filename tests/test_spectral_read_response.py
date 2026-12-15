@@ -11,7 +11,7 @@ from orsia_foundations.covariance import Covariance
 from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
 from orsia_foundations.measurement import MeasurementSpace
-from orsia_foundations.pose import EarthFrame, OpticalFrame
+from orsia_foundations.pose import EarthFrame
 from orsia_foundations.radiometry import (
     PredictionStatus,
     RadianceSegment,
@@ -24,7 +24,7 @@ from orsia_instrument import (
     Detector,
     DetectorSchedule,
     FilterMosaic,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GenericCamera,
     IdealPointImage,
@@ -32,7 +32,7 @@ from orsia_instrument import (
     PixelAddress,
     ScheduledRead,
     ShutterSchedule,
-    SlitSpectrometer,
+    SlitOptics,
     lorentzian_transmission,
     regular_frames,
 )
@@ -43,15 +43,13 @@ from orsia_instrument.reads import ReadSensitivity
 from orsia_observations.coaddition import coadd_coefficients
 
 _EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
-_FRAME = OpticalFrame(("right", "up", "forward"))
-_TIME_RULE = {"optical_frame": _FRAME, "time_samples_per_exposure": 1}
+_TIME_RULE = {"time_samples_per_exposure": 1}
 
 
 @dataclass(frozen=True)
 class _Pose:
     validity: TimeInterval = TimeInterval(_EPOCH, 0.0, 4.0)
     earth_frame: EarthFrame = "ITRF"
-    optical_frame: OpticalFrame = _FRAME
 
     def at(self, t_s):
         return np.zeros(3, dtype=np.float64), np.eye(3, dtype=np.float64)
@@ -275,9 +273,7 @@ def test_time_resolved_scene_method_matches_direct_charge_at_shared_nodes():
     plan = AcquisitionPlan(
         epoch=_EPOCH, detector=regular_frames(detector, start_s=0, stop_s=1, exposure_duration_s=1)
     )
-    acquisition = camera.acquisition(
-        plan.resolve(), _Pose(), optical_frame=_FRAME, time_samples_per_exposure=2
-    )
+    acquisition = camera.acquisition(plan.resolve(), _Pose(), time_samples_per_exposure=2)
     seen = []
 
     class DriftingScene:
@@ -363,7 +359,7 @@ def test_uniform_scene_spectrum_with_direction_dependent_slit_band():
     fpa = FocalPlaneArray.single(_SINGLE_PIXEL)
     camera = GenericCamera(
         finite_band_camera(fpa).entrance,
-        SlitSpectrometer(
+        SlitOptics(
             slit_x_bounds_m=(-3e-6, 3e-6),
             slit_y_bounds_m=(-6e-6, 6e-6),
             reference_detector_rc=(0, 0),
@@ -404,7 +400,7 @@ def strip():
     camera = replace(
         base,
         entrance=replace(base.entrance, transmission=stop),
-        instrument=FixedFilterImager(
+        instrument=FixedFilterOptics(
             FilterMosaic(filters, pixels_per_block_rc=(1, 1)), IdealPointImage()
         ),
     )

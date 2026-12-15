@@ -10,7 +10,6 @@ import pytest
 
 from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.detector_mapping import DetectorCoordinates, OpticalDirections
-from orsia_foundations.pose import OpticalFrame
 from orsia_foundations.time import TimeInterval
 from orsia_geometry.earth.terrain import ElevationGrid, TerrainSurface
 from orsia_geometry.geolocation.detector import (
@@ -27,23 +26,23 @@ from orsia_instrument import (
     DetectorSchedule,
     EntranceOptics,
     FabryPerotFilter,
-    FabryPerotImager,
+    FabryPerotOptics,
     FilterMosaic,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GenericCamera,
     IdealPointImage,
     LinearVariableFilter,
-    LinearVariableFilterImager,
+    LinearVariableFilterOptics,
     OpticalFilter,
     ScheduledRead,
-    SlitSpectrometer,
+    SlitOptics,
     detector_projection,
 )
 
 CAMERA = GenericCamera(
     EntranceOptics(0.8, 1.0, 1.0),
-    FixedFilterImager(OpticalFilter(1.0), IdealPointImage()),
+    FixedFilterOptics(OpticalFilter(1.0), IdealPointImage()),
     FocalPlaneArray.single(
         Detector("detector", (3, 4), (0.2, 0.1), 1.0, active_size_xy_m=(0.1, 0.06)),
         optical_axis_rc=(1.0, 1.0),
@@ -51,7 +50,7 @@ CAMERA = GenericCamera(
 )
 SLIT_CAMERA = GenericCamera(
     CAMERA.entrance,
-    SlitSpectrometer(
+    SlitOptics(
         slit_x_bounds_m=(-0.15, 0.15),
         slit_y_bounds_m=(-0.15, 0.15),
         reference_detector_rc=(1.0, 2.5),
@@ -64,7 +63,7 @@ SLIT_CAMERA = GenericCamera(
 )
 
 
-def active_bounds(camera: GenericCamera[FixedFilterImager], pixel_rc: tuple[int, int]):
+def active_bounds(camera: GenericCamera[FixedFilterOptics], pixel_rc: tuple[int, int]):
     return camera.instrument.registered_footprint(camera.fpa.placement(), pixel_rc).bounds_m
 
 
@@ -141,9 +140,9 @@ def test_all_filter_imagers_share_the_same_projection():
     lvf = LinearVariableFilter(reference_transmission=curve, axis="x", gradient_nm_per_m=25.0)
     mosaic = FilterMosaic([[OpticalFilter(0.5)] * 2], pixels_per_block_rc=(3, 2))
     for imager in (
-        LinearVariableFilterImager(lvf, psf),
-        FabryPerotImager(FabryPerotFilter(2e-6, 1.5, 0.6, curve), psf),
-        FixedFilterImager(mosaic, psf),
+        LinearVariableFilterOptics(lvf, psf),
+        FabryPerotOptics(FabryPerotFilter(2e-6, 1.5, 0.6, curve), psf),
+        FixedFilterOptics(mosaic, psf),
     ):
         camera = GenericCamera(CAMERA.entrance, imager, CAMERA.fpa)
         result = detector_projection(camera).pixels_to_directions(pixels, times)
@@ -169,9 +168,7 @@ def test_synthetic_equatorial_ground_intercept(monkeypatch, camera, wave, terrai
             np.broadcast_to(optical_to_itrs, (times.size, 3, 3)),
         )
 
-    pose = OpticalPoseModel(
-        TimeInterval(epoch, 0, 3), pose_at, optical_frame=OpticalFrame(("x", "y", "z"))
-    )
+    pose = OpticalPoseModel(TimeInterval(epoch, 0, 3), pose_at)
     pixel = np.array([1.0, 1.5], dtype=np.float64)
     u = 0.1 / 0.8
     r = a + height
@@ -233,9 +230,7 @@ def test_schedule_supplies_both_endpoints_for_ground_projection_of_a_moving_came
         positions[:, 1] = 7000 * t
         return positions, np.broadcast_to(attitude, (t.size, 3, 3))
 
-    pose = OpticalPoseModel(
-        TimeInterval(timing.epoch, 0, 3), pose_at, optical_frame=OpticalFrame(("x", "y", "z"))
-    )
+    pose = OpticalPoseModel(TimeInterval(timing.epoch, 0, 3), pose_at)
     # Select physical pixels out of scan order and attach both bounds to each sample.
     pixels = timing.pixels.rc.astype(np.float64)
     options = dict(pose_model=pose, detector=detector_projection(CAMERA))

@@ -7,8 +7,8 @@ import numpy as np
 
 from ..filters.fabry_perot import FabryPerotFilter
 from ..projection import forward_slopes, slopes_to_focal_plane
-from .filter_based_imager import FilterBasedImager
-from .optical_instrument import PixelOpticalSupport, working_curve
+from .filter_based import FilterBasedImager
+from .model import PixelOpticalSupport, working_curve
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -18,12 +18,12 @@ if TYPE_CHECKING:
     from orsia_foundations.precision import Float, FloatArray, FloatDType
 
     from ..components import EntranceOptics
-    from .filter_based_imager import RegisteredFootprint
-    from .optical_instrument import FieldWindow, SpectralKnots
+    from .filter_based import RegisteredFootprint
+    from .model import FieldWindow, SpectralKnots
 
 
 @dataclass(frozen=True, slots=True)
-class FabryPerotImager(FilterBasedImager[FabryPerotFilter]):
+class FabryPerotOptics(FilterBasedImager[FabryPerotFilter]):
     """Multiply the ray's Airy response and order sorter by the collected PSF mass."""
 
     def _fixed_filter_curve(self, pixel_rc: tuple[int, int]) -> SpectralCurve[Float]:

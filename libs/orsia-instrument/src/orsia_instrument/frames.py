@@ -13,7 +13,7 @@ from .bands import BandImage, _assemble_band, place_centers, place_regions
 from .calibration import calibrate
 from .camera import detector_projection
 from .filters.mosaic import FilterMosaic
-from .instruments.fixed_filter_imager import FixedFilterImager
+from .optics.fixed_filter import FixedFilterOptics
 from .placement import ImagePlacement
 from .scheduling import AcquisitionPlan, regular_frames
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
     from orsia_foundations.arrays import FloatDenseMatrix
     from orsia_foundations.image import PixelAddress
-    from orsia_foundations.pose import OpticalFrame, PoseTrack, Vector3
+    from orsia_foundations.pose import PoseTrack, Vector3
     from orsia_foundations.radiometry import PupilRadiance
     from orsia_foundations.time import TimeInterval
     from orsia_geometry.footprints import PixelFootprints
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from .camera import GenericCamera
     from .filters.optical_filter import OpticalFilter
     from .projection import CentralDetectorProjection
-    from .readout import ReadoutLaw
     from .reads import CalibratedReads, DetectorReads
     from .scheduling import ReadSchedule
     from .thermal import ThermalModel
@@ -49,14 +48,12 @@ class FrameAcquisition[T = None]:
     Attributes:
         interval: UTC interval for complete frames.
         pose: Simulated ITRF pupil motion during collection.
-        electronics: Detector conversion, noise and clipping laws.
         thermal_model: Optional optical background law.
         temperatures: Acquisition temperatures for that law, if present.
     """
 
     interval: TimeInterval
     pose: PoseTrack
-    electronics: ReadoutLaw
     thermal_model: ThermalModel[T] | None = None
     temperatures: T | None = None
 
@@ -118,7 +115,6 @@ class FrameImager:
 
     Attributes:
         camera: Single detector with a named filter or a mosaic of named filters.
-        optical_frame: Shared convention for simulation and navigation rotations.
         exposure_duration_s: Positive reset-to-read time in seconds, shutter open.
         frame_period_s: Seconds between resets, defaulting to continuous integration.
         pixels: Optional deterministic mode law selecting physical (row, column)
@@ -129,8 +125,7 @@ class FrameImager:
         layout: Channel layout derived from the mounted filters.
     """
 
-    camera: GenericCamera[FixedFilterImager]
-    optical_frame: OpticalFrame
+    camera: GenericCamera[FixedFilterOptics]
     exposure_duration_s: float
     frame_period_s: float | None = None
     pixels: Callable[[int], Iterable[tuple[int, int]]] | None = None
@@ -141,7 +136,7 @@ class FrameImager:
     def __post_init__(self) -> None:
         detector = self.camera.fpa.placement().detector
         optics = self.camera.instrument
-        if not isinstance(optics, FixedFilterImager):
+        if not isinstance(optics, FixedFilterOptics):
             raise TypeError("frame imaging requires a fixed filter or filter mosaic")
         layout = optics.filter
         dr, dc = (
@@ -201,7 +196,6 @@ class FrameImager:
         timing = self.schedule(acquisition.interval)
         reads = self._optics(timing, acquisition.pose).simulate_reads(
             scene,
-            acquisition.electronics,
             rng,
             thermal_model=acquisition.thermal_model,
             temperatures=acquisition.temperatures,
@@ -244,7 +238,6 @@ class FrameImager:
         terrain = Wgs84Terrain("ellipsoid") if surface is None else surface
         detector = self.camera.fpa.placement().detector
         viewing = _Viewing(
-            self.optical_frame,
             detector_projection(self.camera),
             tuple(
                 a / p for a, p in zip(detector.active_size_xy_m, detector.pitch_xy_m, strict=True)
@@ -285,7 +278,6 @@ class FrameImager:
         return self.camera.acquisition(
             timing,
             pose,
-            optical_frame=self.optical_frame,
             time_samples_per_exposure=self.time_samples_per_exposure,
         )
 
@@ -338,7 +330,6 @@ def _form_bands(
 
 @dataclass(frozen=True, slots=True, eq=False)
 class _Viewing:
-    optical_frame: OpticalFrame
     projection: CentralDetectorProjection
     active_fraction_xy: tuple[float, ...]
 

@@ -16,7 +16,7 @@ from orsia_foundations.time import TimeInterval, validate_utc_epoch
 from ..components import require_spectral_fraction, spectral_fraction
 from ..projection import active_rectangle_m
 from ..psf import GaussianPSF, IdealPointImage, gaussian_pixel_fraction, image_transitions
-from .optical_instrument import (
+from .model import (
     FieldWindow,
     OpticalCoverageError,
     PixelOpticalSupport,
@@ -204,14 +204,32 @@ class SteppedOPD:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class TwoBeamInterferometer:
+class LinearOPD:
+    """Specify a continuous OPD ramp across focal-plane rows.
+
+    Attributes:
+        origin_m: Signed path at the optical axis in metres.
+        gradient: Change in path per metre of entrance focal-plane y.
+    """
+
+    origin_m: float
+    gradient: float
+
+    def __post_init__(self) -> None:
+        _validate_opd(self.origin_m)
+        if not np.isfinite(self.gradient):
+            raise ValueError("OPD gradient must be finite")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class TwoBeamOptics:
     """Model a two-beam interferometer with one or two outputs on one detector.
 
     The two ports split the transmitted intensity at a common optical path difference (OPD)
     for each nominal ray. The model projects and blurs each port's image independently.
 
     Attributes:
-        opd_m: Signed OPD in metres as a uniform scalar, a time-independent `StripOPD`, or a
+        opd_m: Signed OPD in metres as a uniform scalar, a `LinearOPD` ramp, `StripOPD`, or a
             field-independent `SteppedOPD`. Rays outside a strip law's strips give zero.
         plus_port: Region collecting the positive fringe term, if installed.
         minus_port: Region collecting the negative fringe term, if installed. Supply at least
@@ -224,7 +242,7 @@ class TwoBeamInterferometer:
         ValueError: The outputs, OPDs, strip edges, visibility or transmission are invalid.
     """
 
-    opd_m: float | StripOPD | SteppedOPD
+    opd_m: float | StripOPD | SteppedOPD | LinearOPD
     plus_port: InterferometerOutputPort | None = None
     minus_port: InterferometerOutputPort | None = None
     visibility: float = 1.0
@@ -239,7 +257,7 @@ class TwoBeamInterferometer:
                 plus.column_bounds, minus.column_bounds
             ):
                 raise ValueError("interferometer output regions must not overlap")
-        if not isinstance(self.opd_m, (StripOPD, SteppedOPD)):
+        if not isinstance(self.opd_m, (StripOPD, SteppedOPD, LinearOPD)):
             _validate_opd(self.opd_m)
         if not 0 <= self.visibility <= 1:
             raise ValueError("visibility must lie in [0, 1]")
@@ -334,7 +352,7 @@ class TwoBeamInterferometer:
             return result
         columns = np.flatnonzero(spectral)[live]
         waves, throughput = waves[live], throughput[live]
-        for path, matched in self._opd_groups(xy[rows, 0], epoch, times_s[rows]):
+        for path, matched in self._opd_groups(xy[rows], epoch, times_s[rows]):
             fringe = _fringe_fraction(sign, path, self.visibility, waves).astype(dtype)
             result[np.ix_(rows[matched], columns)] = mass[matched, None] * (throughput * fringe)
         return result
@@ -450,7 +468,7 @@ class TwoBeamInterferometer:
         )
 
     def _opd_groups(
-        self, focal_x: FloatArray[np.float64], epoch: datetime, times_s: FloatArray[np.float64]
+        self, focal_xy: FloatArray[np.float64], epoch: datetime, times_s: FloatArray[np.float64]
     ) -> Iterator[tuple[float, slice | MaskVector]]:
         law = self.opd_m
         if isinstance(law, SteppedOPD):
@@ -462,10 +480,15 @@ class TwoBeamInterferometer:
                 yield law.paths_m[i], groups == i
             return
         if isinstance(law, StripOPD):
-            groups = law._indices(focal_x)
+            groups = law._indices(focal_xy[:, 0])
             for i in np.unique(groups):
                 if 0 <= i < len(law.strips):
                     yield law.strips[i].opd_m, groups == i
+            return
+        if isinstance(law, LinearOPD):
+            paths = law.origin_m + law.gradient * focal_xy[:, 1]
+            for path in np.unique(paths):
+                yield float(path), paths == path
             return
         yield law, slice(None)
 
@@ -484,6 +507,10 @@ class TwoBeamInterferometer:
         ) -> FloatArray[np.float64]:
             if isinstance(paths, SteppedOPD):
                 return fringe_wavelength_partition(paths.at(epoch, time_s), bands, working_dtype)
+            if isinstance(paths, LinearOPD):
+                _, xy = entrance.focal_xy(ray[None, :])
+                path = paths.origin_m + paths.gradient * float(xy[0, 1])
+                return fringe_wavelength_partition(path, bands, working_dtype)
             if not isinstance(paths, StripOPD):
                 return fringe_wavelength_partition(paths, bands, working_dtype)
             valid, xy = entrance.focal_xy(ray[None, :])

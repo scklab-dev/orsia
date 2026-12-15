@@ -17,8 +17,8 @@ from orsia_instrument import (
     Detector,
     EntranceOptics,
     FabryPerotFilter,
-    FabryPerotImager,
-    FixedFilterImager,
+    FabryPerotOptics,
+    FixedFilterOptics,
     FocalPlaneArray,
     GenericCamera,
     IdealPointImage,
@@ -54,9 +54,9 @@ def test_etalon_preserves_order_sorting_and_shifts_peaks_with_ray_angle():
     off_axis_path_nm = 10_000 * sqrt(1 - (sin(angle) / 1.25) ** 2)
     valley_nm = 10_000 / 10.5
     waves = np.array([1110, 1000, off_axis_path_nm / 10, valley_nm, 10_000 / 11], dtype=np.float64)
-    imager = FabryPerotImager(ETALON, IdealPointImage())
+    imager = FabryPerotOptics(ETALON, IdealPointImage())
     camera = GenericCamera(ENTRANCE, imager, FocalPlaneArray.single(FPA))
-    uniform = FixedFilterImager(OpticalFilter(SORTER), IdealPointImage())
+    uniform = FixedFilterOptics(OpticalFilter(SORTER), IdealPointImage())
     base = response(GenericCamera(ENTRANCE, uniform, FocalPlaneArray.single(FPA)), rays, waves)
     actual = response(camera, rays, waves)
     ratio = actual[:2, 1:] / base[:2, 1:]
@@ -86,7 +86,7 @@ def test_etalon_preserves_order_sorting_and_shifts_peaks_with_ray_angle():
 
 def test_nonreflecting_etalon_reduces_to_the_sorter_and_prepares_its_curve():
     etalon = replace(ETALON, reflectivity=0)
-    imager = FabryPerotImager(etalon, IdealPointImage())
+    imager = FabryPerotOptics(etalon, IdealPointImage())
     _, prepared, (knots,) = imager.spectral_calibration(ENTRANCE, working_dtype=np.float32)
     assert isinstance(prepared.filter, FabryPerotFilter)
     assert (
@@ -97,7 +97,7 @@ def test_nonreflecting_etalon_reduces_to_the_sorter_and_prepares_its_curve():
     rays = np.array([[0, 0, 1]], dtype=np.float32)
     waves = np.array([1090, 880, 960], dtype=np.float32)
     actual = response(GenericCamera(ENTRANCE, prepared, FocalPlaneArray.single(FPA)), rays, waves)
-    sorted_only = FixedFilterImager(
+    sorted_only = FixedFilterOptics(
         OpticalFilter(prepared.filter.order_sorting_transmission), prepared.optical_psf
     )
     np.testing.assert_array_equal(
@@ -115,7 +115,7 @@ def test_exposure_retains_two_narrow_orders_against_a_phase_coordinate_integral(
     )
     etalon = FabryPerotFilter(5.2531e-6, 1.0, reflectivity, sorter)
     fpa = replace(FPA, pitch_xy_m=(0.0002, 0.0002), active_size_xy_m=(0.0002, 0.0002))
-    imager = FabryPerotImager(etalon, IdealPointImage())
+    imager = FabryPerotOptics(etalon, IdealPointImage())
     camera = GenericCamera(ENTRANCE, imager, FocalPlaneArray.single(fpa, optical_axis_rc=(0, -50)))
     spectrum = ((np.array([850, 1200], dtype=np.float64), np.ones((1, 2), dtype=np.float64)),)
 

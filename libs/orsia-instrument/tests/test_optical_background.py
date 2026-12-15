@@ -18,12 +18,12 @@ from orsia_instrument import (
     Detector,
     DetectorSchedule,
     EntranceOptics,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GenericCamera,
     IdealPointImage,
     LinearVariableFilter,
-    LinearVariableFilterImager,
+    LinearVariableFilterOptics,
     OpticalFilter,
     PixelAddress,
     ScheduledRead,
@@ -46,7 +46,7 @@ EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 PIXEL = PixelAddress("chip", 0, 0)
 OPEN, CLOSED = ShutterState.OPEN, ShutterState.CLOSED
 TEMPS = ImagerTemperatures(305, 290, 300)
-LAW = ReadoutLaw(1, 0, 0, 0, 1e9, adc_max_dn_override=2**32 - 1)
+LAW = ReadoutLaw(1, 0, 0, 0, 1e9)
 
 
 def curve(wavelengths, values):
@@ -55,20 +55,21 @@ def curve(wavelengths, values):
     )
 
 
-def model(*, internal=0.8, transmission=0.4):
+def model(*, internal=0.8, transmission=0.4, readout=LAW):
     detector = Detector(
         "chip",
         (1, 1),
         (12e-6, 12e-6),
         curve([8000, 12000], [0.7, 0.7]),
         active_size_xy_m=(10e-6, 8e-6),
+        readout=readout,
     )
     camera = GenericCamera(
         EntranceOptics(0.1, 1e-4, 0.5),
-        FixedFilterImager(
+        FixedFilterOptics(
             OpticalFilter(transmission), IdealPointImage(), internal_transmission=internal
         ),
-        FocalPlaneArray.single(detector),
+        FocalPlaneArray.single(detector, adc_max_dn=2**32 - 1),
     )
     return ImagerThermalModel(
         camera=camera,
@@ -115,7 +116,7 @@ def test_lvf_active_area_average_of_a_linear_ramp(gradient):
     profile = curve([7000, 13000], [0.1, 0.7])
     m = model(transmission=profile)
     lvf = LinearVariableFilter(reference_transmission=profile, axis="x", gradient_nm_per_m=gradient)
-    instrument = LinearVariableFilterImager(lvf, IdealPointImage(), internal_transmission=0.8)
+    instrument = LinearVariableFilterOptics(lvf, IdealPointImage(), internal_transmission=0.8)
     variable = replace(m, camera=GenericCamera(m.camera.entrance, instrument, m.camera.fpa))
     assert variable.rate_e_s(PIXEL, OPEN, TEMPS) == pytest.approx(
         m.rate_e_s(PIXEL, OPEN, TEMPS), rel=1e-12
@@ -187,7 +188,7 @@ def sensitivity(t, scales):
 
 @pytest.mark.parametrize("axes,point", [(("blade",), (290,)), (("lens", "blade"), (305, 290))])
 def test_physical_simulation_table_calibration_and_error_model(axes, point):
-    m = model()
+    m = model(readout=replace(LAW, dark_rate_e_s=400))
     t = timing().select(np.array([1, 0, 2], dtype=np.int64))
     np.testing.assert_array_equal(t.collection_stop_s, [0.020] * 3)
     background = optical_background(t, m, TEMPS)
@@ -204,9 +205,7 @@ def test_physical_simulation_table_calibration_and_error_model(axes, point):
         m.camera,
         pose,
         Black(),
-        replace(LAW, dark_rate_e_s=400),
         np.random.default_rng(42),
-        optical_frame=pose.optical_frame,
         time_samples_per_exposure=1,
         thermal_model=m,
         temperatures=TEMPS,
@@ -236,22 +235,22 @@ def test_physical_simulation_table_calibration_and_error_model(axes, point):
 
 
 def test_saturation_zero_rate_and_binary_shutter():
-    m = model()
     t = timing()
     pose = _StaticPose(TimeInterval(EPOCH, 0, 1))
-    acq = m.camera.acquisition(
-        t, pose, optical_frame=pose.optical_frame, time_samples_per_exposure=1
+
+    def draw(m, **kw):
+        acq = m.camera.acquisition(t, pose, time_samples_per_exposure=1)
+        return acq.simulate_reads(Black(), np.random.default_rng(77), **kw)
+
+    noisy = model(readout=replace(LAW, dark_rate_e_s=1000, read_noise_e_rms=1))
+    zero = replace(
+        noisy, objective_emissivity=0, shutter_emissivity=0, filter_emissivity={PIXEL: 0}
     )
-
-    def draw(law, **kw):
-        return acq.simulate_reads(Black(), law, np.random.default_rng(77), **kw)
-
-    noisy = replace(LAW, dark_rate_e_s=1000, read_noise_e_rms=1)
-    zero = replace(m, objective_emissivity=0, shutter_emissivity=0, filter_emissivity={PIXEL: 0})
     np.testing.assert_array_equal(
         draw(noisy).dn, draw(noisy, thermal_model=zero, temperatures=TEMPS).dn
     )
-    raw = draw(replace(LAW, full_well_e=5), thermal_model=m, temperatures=TEMPS)
+    m = model(readout=replace(LAW, full_well_e=5))
+    raw = draw(m, thermal_model=m, temperatures=TEMPS)
     assert np.all(raw.flags & int(ReadFlag.SATURATED_WELL))
     result = calibrate(
         raw,
@@ -274,16 +273,14 @@ def test_empirical_background_shot_noise_reset_and_temperature_bias():
         ),
     ).resolve()
     pose = _StaticPose(TimeInterval(EPOCH, 0, 2 * n))
-    acq = model(internal=0).camera.acquisition(
-        t, pose, optical_frame=pose.optical_frame, time_samples_per_exposure=1
-    )
+    acq = model(internal=0).camera.acquisition(t, pose, time_samples_per_exposure=1)
     table = ThermalRateTable(
         ("T",),
         (ThermalRateSample(PIXEL, OPEN, (290,), 80), ThermalRateSample(PIXEL, OPEN, (300,), 100)),
     )
     hot = TableTemperatures({"T": 300})
     raw = acq.simulate_reads(
-        Black(), LAW, np.random.default_rng(783), thermal_model=table, temperatures=hot
+        Black(), np.random.default_rng(783), thermal_model=table, temperatures=hot
     )
     assert not raw.flags.any()
     pairs = raw.dn.reshape(n, 2)

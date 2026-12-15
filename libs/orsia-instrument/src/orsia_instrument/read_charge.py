@@ -30,6 +30,15 @@ def evaluate_scalar(law: ScalarLaw, timing: ReadSchedule, position: int) -> floa
     return value
 
 
+def _coefficient_vector(timing: ReadSchedule, law: ScalarLaw) -> Float64Vector:
+    values = np.full(timing.read_ids.size, np.nan, dtype=np.float64)
+    for i in range(values.size):
+        value = evaluate_scalar(law, timing, i)
+        if value is not None:
+            values[i] = value
+    return values
+
+
 def dark_increments(timing: ReadSchedule, rate: ScalarLaw) -> Float64Vector:
     """Evaluate mean dark charge in electrons on every physical increment.
 

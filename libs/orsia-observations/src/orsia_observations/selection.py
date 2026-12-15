@@ -6,20 +6,21 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from scipy.sparse import csr_array
 
+from orsia_foundations.covariance import Covariance
 from orsia_foundations.indexing import checked_positions
 from orsia_foundations.measurement import MeasurementSpace
 from orsia_foundations.precision import require_float_dtype
 from orsia_foundations.radiometry import PredictionStatus
 from orsia_instrument.bands import BandImage
 from orsia_instrument.measure import ErrorAssumption, ReadProjection
+from orsia_instrument.products import L1B
+from orsia_instrument.reads import CalibratedReads
 
 if TYPE_CHECKING:
     from orsia_foundations.arrays import FloatVector, IndexVector, MaskVector, UInt8Vector
-    from orsia_foundations.covariance import Covariance
     from orsia_foundations.indexing import Positions
     from orsia_foundations.measurement import MeasurementResponse
     from orsia_foundations.radiometry import PupilRadiance
-    from orsia_instrument.reads import CalibratedReads
     from orsia_instrument.spectra import ReadSpectralMetadata
 
 
@@ -65,14 +66,14 @@ class SelectionRejection:
 
 
 def select_measurements(
-    product: CalibratedReads | BandImage,
+    product: CalibratedReads | BandImage | L1B,
     positions: Positions | None = None,
     *,
     spectral_metadata: ReadSpectralMetadata | None = None,
 ) -> MeasurementSelection | SelectionRejection:
     """Select values, response, signed bias and covariance in the same order.
 
-    Positions use the native read axis or the flattened C-order band axis.
+    Positions use the native read axis, C-order band axis or L1B component order.
 
     For `CalibratedReads`, optional `spectral_metadata` must use the product's `ReadSchedule`
     instance. The result retains this metadata on the original axis, without reordering or
@@ -86,23 +87,10 @@ def select_measurements(
             or spectral metadata does not share the calibrated read schedule.
     """
     if spectral_metadata is not None and (
-        isinstance(product, BandImage) or spectral_metadata.timing is not product.timing
+        not isinstance(product, CalibratedReads) or spectral_metadata.timing is not product.timing
     ):
         raise ValueError("spectral metadata must use the product's read schedule")
-    if isinstance(product, BandImage):
-        values, valid, codes = (
-            product.values_rc.ravel(),
-            product.valid_rc.ravel(),
-            product.status_rc.ravel(),
-        )
-        errors, axis = product.errors, "position"
-        native_bias = None if errors is None else errors.signed_bias
-        provider = None if errors is None else errors.covariance_provider
-        assumptions = frozenset() if errors is None else errors.assumptions
-    else:
-        values, valid, codes = product.values, product.valid, product.status
-        native_bias, provider = product.native_bias, product.covariance_provider
-        axis, assumptions = "read", frozenset()
+    values, valid, codes, native_bias, provider, assumptions, axis = _selection_axis(product)
     count = values.size
     requested = (
         np.arange(count, dtype=np.intp)
@@ -121,6 +109,9 @@ def select_measurements(
     n = retained.size
     space = MeasurementSpace((axis,), (n,), product.quantity, product.unit)
     covariance = None if provider is None else provider(retained)
+    if isinstance(product, L1B) and (sub := product.errors.submatrix(retained)) is not None:
+        if np.isfinite(sub).all():
+            covariance = Covariance.from_matrix(sub)
     if covariance is not None and covariance.shape != (n, n):
         raise ValueError("covariance must have both axes in the retained read order")
     response = _select_response(product.response, space, retained)
@@ -133,7 +124,7 @@ def select_measurements(
     if isinstance(product, BandImage):
         if (native := product.read_projection) is not None:
             projection = ReadProjection(native.sources, native.weights[retained, :])
-    else:
+    elif isinstance(product, CalibratedReads):
         weights = csr_array(
             (np.ones(n, dtype=np.float64), (np.arange(n), retained)), shape=(n, count)
         )
@@ -186,3 +177,28 @@ class _SelectedResponse:
         if np.any(status > PredictionStatus.UNAVAILABLE) or not np.isfinite(values[valid]).all():
             raise ValueError("prediction must return known statuses and finite valid values")
         return values, status
+
+
+def _selection_axis(product):
+    if isinstance(product, L1B):
+        values, codes = product.values, product.status
+        valid = codes == 0
+        native_bias = product.errors.bias
+        provider = None
+        assumptions = frozenset()
+        axis = "component"
+    elif isinstance(product, BandImage):
+        values, valid, codes = (
+            product.values_rc.ravel(),
+            product.valid_rc.ravel(),
+            product.status_rc.ravel(),
+        )
+        errors, axis = product.errors, "position"
+        native_bias = None if errors is None else errors.signed_bias
+        provider = None if errors is None else errors.covariance_provider
+        assumptions = frozenset() if errors is None else errors.assumptions
+    else:
+        values, valid, codes = product.values, product.valid, product.status
+        native_bias, provider = product.native_bias, product.covariance_provider
+        axis, assumptions = "read", frozenset()
+    return values, valid, codes, native_bias, provider, assumptions, axis

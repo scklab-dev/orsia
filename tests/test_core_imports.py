@@ -41,14 +41,14 @@ if module == "orsia_instrument":
     expected = set((
         'AcquisitionPlan CollectionCycle Detector DetectorPlacement '
         'CentralDetectorProjection ScheduledRead DetectorSchedule EntranceOptics '
-        'FabryPerotFilter FabryPerotImager FieldWindow FilterBasedImager FilterMosaic '
-        'FixedFilterImager FocalPlaneArray GaussianPSF GenericCamera IdealPointImage '
+        'FabryPerotFilter FabryPerotOptics FieldWindow FilterBasedImager FilterMosaic '
+        'FixedFilterOptics FocalPlaneArray GaussianPSF GenericCamera IdealPointImage '
         'InterferometerChannel InterferometerOutputPort LinearVariableFilter '
-        'LinearVariableFilterImager OPDStrip '
-        'OpticalInstrument OpticalFilter OpticalPSF PartiallySampledInterferometer '
-        'PixelAddress PixelOpticalSupport ShutterSchedule SlitSpectrometer '
+        'LinearVariableFilterOptics LinearOPD OPDStrip '
+        'OpticalInstrument OpticalFilter OpticalPSF MultiChannelOptics '
+        'PixelAddress PixelOpticalSupport ShutterSchedule SlitOptics '
         'SpectralCalibration SteppedOPD StripOPD TransmissionLaw '
-        'TwoBeamInterferometer detector_projection gaussian_transmission '
+        'TwoBeamOptics detector_projection gaussian_transmission '
         'lorentzian_transmission optical_response regular_frames '
     ).split())
     assert set(loaded.__all__) == expected

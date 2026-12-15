@@ -11,27 +11,28 @@ from .filters import (
     gaussian_transmission,
     lorentzian_transmission,
 )
-from .instruments.fabry_perot_imager import FabryPerotImager
-from .instruments.filter_based_imager import FilterBasedImager
-from .instruments.fixed_filter_imager import FixedFilterImager
-from .instruments.linear_variable_filter_imager import LinearVariableFilterImager
-from .instruments.optical_instrument import (
+from .optics.fabry_perot import FabryPerotOptics
+from .optics.filter_based import FilterBasedImager
+from .optics.fixed_filter import FixedFilterOptics
+from .optics.linear_variable_filter import LinearVariableFilterOptics
+from .optics.model import (
     FieldWindow,
     OpticalInstrument,
     PixelOpticalSupport,
     SpectralCalibration,
 )
-from .instruments.partially_sampled_interferometer import (
+from .optics.multi_channel import (
     InterferometerChannel,
-    PartiallySampledInterferometer,
+    MultiChannelOptics,
 )
-from .instruments.slit_spectrometer import SlitSpectrometer
-from .instruments.two_beam_interferometer import (
+from .optics.slit import SlitOptics
+from .optics.two_beam import (
     InterferometerOutputPort,
+    LinearOPD,
     OPDStrip,
     SteppedOPD,
     StripOPD,
-    TwoBeamInterferometer,
+    TwoBeamOptics,
 )
 from .projection import CentralDetectorProjection
 from .psf import GaussianPSF, IdealPointImage, OpticalPSF
@@ -54,11 +55,11 @@ __all__ = [
     "DetectorSchedule",
     "EntranceOptics",
     "FabryPerotFilter",
-    "FabryPerotImager",
+    "FabryPerotOptics",
     "FieldWindow",
     "FilterBasedImager",
     "FilterMosaic",
-    "FixedFilterImager",
+    "FixedFilterOptics",
     "FocalPlaneArray",
     "GaussianPSF",
     "GenericCamera",
@@ -66,21 +67,22 @@ __all__ = [
     "InterferometerChannel",
     "InterferometerOutputPort",
     "LinearVariableFilter",
-    "LinearVariableFilterImager",
+    "LinearVariableFilterOptics",
+    "LinearOPD",
     "OPDStrip",
     "OpticalInstrument",
     "OpticalFilter",
     "OpticalPSF",
-    "PartiallySampledInterferometer",
+    "MultiChannelOptics",
     "PixelAddress",
     "PixelOpticalSupport",
     "ShutterSchedule",
-    "SlitSpectrometer",
+    "SlitOptics",
     "SpectralCalibration",
     "SteppedOPD",
     "StripOPD",
     "TransmissionLaw",
-    "TwoBeamInterferometer",
+    "TwoBeamOptics",
     "detector_projection",
     "gaussian_transmission",
     "lorentzian_transmission",

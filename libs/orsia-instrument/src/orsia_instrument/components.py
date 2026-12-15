@@ -1,11 +1,12 @@
 """Describe the spectral sensitivity and geometry of physical camera components."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from itertools import combinations, pairwise
 from math import floor, isfinite
 from operator import index
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
@@ -15,6 +16,12 @@ from orsia_foundations.grid import SpectralCoverage
 from orsia_foundations.precision import Float, FloatArray, require_float_dtype
 
 from .projection import forward_slopes, slopes_to_focal_plane
+
+if TYPE_CHECKING:
+    from orsia_foundations.arrays import Float64Vector
+
+    from .readout import ReadoutLaw
+    from .scheduling import ReadSchedule
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,10 +92,7 @@ class Detector:
         quantum_efficiency: Electrons per photon incident on the active rectangle,
             as an absolute spectral curve or an explicit constant approximation. A nominal
             full-pixel QE that includes fill-factor loss is a different quantity.
-        full_well_electrons: Finite positive charge capacity per pixel, uniform across the
-            detector. None leaves it unspecified for optical-only use.
-        dark_current_electrons_per_s: Finite nonnegative nominal dark rate per pixel at the
-            characterised operating condition. Defaults to zero.
+        readout: Optional physical conversion and noise laws for simulation only.
     """
 
     detector_id: str
@@ -96,8 +100,7 @@ class Detector:
     pitch_xy_m: tuple[float, float]
     quantum_efficiency: SpectralCurve[Float] | float
     active_size_xy_m: tuple[float, float]
-    full_well_electrons: float | None
-    dark_current_electrons_per_s: float
+    readout: ReadoutLaw | None
 
     def __init__(
         self,
@@ -107,8 +110,7 @@ class Detector:
         quantum_efficiency: SpectralCurve[Float] | float,
         *,
         active_size_xy_m: tuple[float, float] | None = None,
-        full_well_electrons: float | None = None,
-        dark_current_electrons_per_s: float = 0.0,
+        readout: ReadoutLaw | None = None,
     ) -> None:
         """Set the detector layout and active-area photon conversion.
 
@@ -118,12 +120,11 @@ class Detector:
             pitch_xy_m: Centre-to-centre pitch in x and y in metres.
             quantum_efficiency: Absolute conversion in electrons per photon on the active area.
             active_size_xy_m: Collecting widths in x and y in metres. None uses the pitch.
-            full_well_electrons: Nominal pixel charge capacity in electrons, or None.
-            dark_current_electrons_per_s: Nominal dark charge rate per pixel, or zero by default.
+            readout: Physical law required only when simulating reads from this detector.
 
         Raises:
             TypeError: A detector dimension is not integral.
-            ValueError: Invalid identity, geometry, quantum efficiency or charge characteristic.
+            ValueError: Invalid identity, geometry or quantum efficiency.
         """
         shape = tuple(map(index, shape_rc))
         dx, dy = map(float, pitch_xy_m)
@@ -137,16 +138,12 @@ class Detector:
                 "detector widths and pitches must be positive and finite, with widths <= pitch"
             )
         require_spectral_fraction(quantum_efficiency, "active-area quantum efficiency")
-        if full_well_electrons is not None:
-            _validate_full_well(full_well_electrons)
-        _validate_dark_current(dark_current_electrons_per_s)
         object.__setattr__(self, "detector_id", detector_id)
         object.__setattr__(self, "shape_rc", (shape[0], shape[1]))
         object.__setattr__(self, "pitch_xy_m", (dx, dy))
         object.__setattr__(self, "quantum_efficiency", quantum_efficiency)
         object.__setattr__(self, "active_size_xy_m", (wx, wy))
-        object.__setattr__(self, "full_well_electrons", full_well_electrons)
-        object.__setattr__(self, "dark_current_electrons_per_s", dark_current_electrons_per_s)
+        object.__setattr__(self, "readout", readout)
 
     def validate_pixel(self, pixel_rc: tuple[int, int]) -> tuple[int, int]:
         """Check that a physical pixel lies on this detector and has a finite centre.
@@ -270,11 +267,19 @@ class DetectorPlacement:
 class FocalPlaneArray:
     """One or more axis-aligned detector placements in a common metre frame.
 
-    `placements` is an immutable snapshot in caller order. Detector IDs must be
-    unique and nominal pixel grids must not overlap. There is no global pixel grid.
+    Detector IDs must be unique and nominal pixel grids must not overlap.
+
+    Attributes:
+        placements: Immutable snapshot in caller order, without a global pixel grid.
+        electronic_coupling: Optional simulation law mapping noisy, well-limited
+            electrons to electrons before ADC conversion. It receives the schedule
+            and one float64 value per read and preserves that axis.
     """
 
     placements: tuple[DetectorPlacement, ...]
+    electronic_coupling: Callable[[ReadSchedule, Float64Vector], Float64Vector] | None = field(
+        default=None, kw_only=True
+    )
     _by_id: Mapping[str, DetectorPlacement] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -428,16 +433,6 @@ def validate_spectral_law(
     ):
         raise ValueError("chromatic_knots_nm must be finite, positive and increasing")
     return knots
-
-
-def _validate_full_well(full_well_electrons: float) -> None:
-    if not isfinite(full_well_electrons) or full_well_electrons <= 0:
-        raise ValueError("full_well_electrons must be finite and positive")
-
-
-def _validate_dark_current(dark_current_electrons_per_s: float) -> None:
-    if not isfinite(dark_current_electrons_per_s) or dark_current_electrons_per_s < 0:
-        raise ValueError("dark_current_electrons_per_s must be finite and nonnegative")
 
 
 def _adc_maximum(maximum_dn: int) -> int:

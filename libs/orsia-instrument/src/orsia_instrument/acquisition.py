@@ -37,7 +37,6 @@ if TYPE_CHECKING:
     from orsia_foundations.time import TimeInterval
 
     from .optical_charge import NativeOptics, SpectralTimeNode
-    from .readout import ReadoutLaw
     from .reads import DetectorReads, ReadResponse, ReadSensitivity
     from .scheduling import ReadSchedule
     from .thermal import ThermalModel
@@ -182,7 +181,6 @@ class Acquisition:
     def simulate_reads[T](
         self,
         scene: PupilRadiance,
-        electronics: ReadoutLaw,
         rng: Generator,
         *,
         sampling: Literal["integrated", "midpoint"] = "integrated",
@@ -191,8 +189,8 @@ class Acquisition:
     ) -> DetectorReads:
         """Draw native reads with the configured quadrature and the supplied random generator.
 
-        `scene` and `sampling` follow the same contract as in `charge`. `electronics` provides
-        the linear conversion, noise and clipping model; `rng` is advanced by the draw.
+        `scene` and `sampling` follow the same contract as in `charge`. Each detector provides
+        its readout law. The draw advances `rng`.
         Supply `thermal_model` and its acquisition `temperatures` together to add the
         background before the Poisson draw. The default adds no background.
 
@@ -200,7 +198,7 @@ class Acquisition:
             Native DN and separate ADC and well flags. Unknown required input sets
             `MODEL_UNAVAILABLE` and leaves the read unreceived.
         Raises:
-            ValueError: Incompatible inputs, missing installed ADC limit without an override,
+            ValueError: Incompatible inputs, missing readout law or installed ADC limit,
                 invalid coefficients or failed integration.
         """
         from .readout import _simulate_with_optics  # Keep the camera imports acyclic.
@@ -208,7 +206,6 @@ class Acquisition:
         return _simulate_with_optics(
             self._optics,
             scene,
-            electronics,
             rng,
             sampling=sampling,
             thermal_model=thermal_model,

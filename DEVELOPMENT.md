@@ -80,8 +80,6 @@ Leave `PYTHON_GIL` unset during checks. The import test loads each library in a 
 
 The `OpticalInstrument.transmittance` allowance covers eight explicit arguments plus `self` in the protocol and its implementations. The signature names the entrance optics, FPA and pixel separately from the sample coordinates and evaluation controls.
 
-The `readout.simulate_reads` allowance keeps the eight inputs of the standalone simulator and separates the reusable thermal model from the acquisition temperatures. Both are keyword-only. The configured `Acquisition.simulate_reads` method reuses the optical setup and stays within the standard limit.
-
 The `NumericalPropagator` constructor allowance covers eight explicit arguments plus `self`. The keyword arguments keep the EGM96 truncation, independent third-body forces and error tolerances explicit without exposing SatKit settings.
 
 The `orsia_inverse.fit.fit_state` parameter-count allowance preserves the separate public controls for state-step, cost and gradient stopping; the evaluation budget; covariance conditioning; the optional prior; and the two rank thresholds. These controls have different numerical effects and no other complexity limit is relaxed.

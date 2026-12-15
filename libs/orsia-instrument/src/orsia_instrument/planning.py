@@ -7,7 +7,7 @@ from orsia_geometry.geolocation.pose import nadir_motion
 from orsia_instrument import (
     AcquisitionPlan,
     FilterBasedImager,
-    SlitSpectrometer,
+    SlitOptics,
     regular_frames,
 )
 
@@ -24,7 +24,7 @@ def plan_scan(
     *,
     pose_track: PoseTrack,
     along_track_gsd_m: float,
-    across_track_gsd_m: float,
+    across_track_gsd_m: float | None = None,
     along_track_gap_m: float = 0.0,
     scan_interval: TimeInterval | None = None,
     pixels: Iterable[tuple[int, int]] | Callable[[int], Iterable[tuple[int, int]]] | None = None,
@@ -39,7 +39,7 @@ def plan_scan(
             columns for filter imagers and rows along the slit for slit spectrometers.
         pose_track: Smooth ITRF pupil track above the ellipsoid.
         along_track_gsd_m: Positive nominal distance between frame starts in metres.
-        across_track_gsd_m: Positive centre pitch in metres at nadir. Must match
+        across_track_gsd_m: Positive centre pitch in metres at nadir. Omit to use
             the pitch projected onto the tangent plane to relative tolerance 1e-9.
         along_track_gap_m: Distance travelled without integration between frames,
             in metres from zero inclusive to the along-track pitch exclusive.
@@ -83,7 +83,7 @@ def scan_cadence(
     *,
     pose_track: PoseTrack,
     along_track_gsd_m: float,
-    across_track_gsd_m: float,
+    across_track_gsd_m: float | None = None,
     along_track_gap_m: float = 0.0,
     scan_interval: TimeInterval | None = None,
 ) -> tuple[float, float]:
@@ -100,7 +100,9 @@ def scan_cadence(
     """
     if not (isfinite(along_track_gsd_m) and 0 <= along_track_gap_m < along_track_gsd_m):
         raise ValueError("require finite 0 <= along_track_gap_m < along_track_gsd_m")
-    if not (isfinite(across_track_gsd_m) and across_track_gsd_m > 0):
+    if across_track_gsd_m is not None and not (
+        isfinite(across_track_gsd_m) and across_track_gsd_m > 0
+    ):
         raise ValueError("across_track_gsd_m must be finite and positive")
 
     interval = pose_track.validity if scan_interval is None else scan_interval
@@ -112,12 +114,14 @@ def scan_cadence(
     optics = instrument.instrument
     if isinstance(optics, FilterBasedImager):
         pitch_m = detector.pitch_xy_m[0]
-    elif isinstance(optics, SlitSpectrometer):
+    elif isinstance(optics, SlitOptics):
         pitch_m = detector.pitch_xy_m[1] / abs(optics.magnification_xy[1])
     else:
         raise TypeError("plan_scan requires a filter imager or slit spectrometer")
     projected_m = height_m * pitch_m / instrument.entrance.focal_length_m
-    if not isclose(across_track_gsd_m, projected_m, rel_tol=1e-9):
+    if across_track_gsd_m is not None and not isclose(
+        across_track_gsd_m, projected_m, rel_tol=1e-9
+    ):
         raise ValueError(f"across_track_gsd_m must match the nadir pitch of {projected_m} m")
 
     return (along_track_gsd_m - along_track_gap_m) / speed_m_s, along_track_gsd_m / speed_m_s

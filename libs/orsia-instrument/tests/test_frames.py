@@ -8,7 +8,6 @@ import pytest
 
 from orsia_foundations.covariance import Covariance
 from orsia_foundations.curves import SpectralCurve
-from orsia_foundations.pose import OpticalFrame
 from orsia_foundations.time import TimeInterval
 from orsia_geometry.geolocation.pose import OpticalPoseModel
 from orsia_geometry.grids import CenterGrid
@@ -18,7 +17,7 @@ from orsia_instrument import (
     Detector,
     EntranceOptics,
     FilterMosaic,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GenericCamera,
     IdealPointImage,
@@ -30,7 +29,6 @@ from orsia_instrument.readout import ReadoutLaw
 from orsia_instrument.reads import DetectorReads, MeasurementStatus, ReadFlag, ReadSensitivity
 
 INTERVAL = TimeInterval(datetime(2026, 1, 1, tzinfo=UTC), 0, 0.02)
-FRAME = OpticalFrame(("x", "y", "z"))
 A = OpticalFilter(1.0, band_id="clear")
 B = OpticalFilter(0.25, band_id="dim")
 
@@ -41,18 +39,18 @@ def pose(offset_m=0.0):
         rotation = np.array([[0, 0, -1], [1, 0, 0], [0, -1, 0]], dtype=np.float64)
         return np.tile(xyz, (times.size, 1)), np.tile(rotation, (times.size, 1, 1))
 
-    return OpticalPoseModel(INTERVAL, positions, optical_frame=FRAME)
+    return OpticalPoseModel(INTERVAL, positions)
 
 
 def imager(layout):
     stop = SpectralCurve(np.array([500, 501], dtype=np.float64), np.ones(2, dtype=np.float64))
-    detector = Detector("chip", (2, 2), (10e-6, 10e-6), 0.5)
+    detector = Detector("chip", (2, 2), (10e-6, 10e-6), 0.5, readout=ReadoutLaw(1, 0, 0, 0, 1e7))
     camera = GenericCamera(
         EntranceOptics(1.0, 0.01, stop),
-        FixedFilterImager(layout, IdealPointImage()),
+        FixedFilterOptics(layout, IdealPointImage()),
         FocalPlaneArray.single(detector, adc_max_dn=2**24 - 1),
     )
-    return FrameImager(camera=camera, optical_frame=FRAME, exposure_duration_s=0.01)
+    return FrameImager(camera=camera, exposure_duration_s=0.01)
 
 
 def calibration(timing):
@@ -70,7 +68,7 @@ class FlatField:
 
 
 def test_filter_permutation_moves_dn_and_band_placement_together():
-    acquisition = FrameAcquisition(INTERVAL, pose(), ReadoutLaw(1, 0, 0, 0, 1e7))
+    acquisition = FrameAcquisition(INTERVAL, pose())
     for first, second, column in ((A, B, 0), (B, A, 1)):
         mode = imager(FilterMosaic([[first, second]], pixels_per_block_rc=(2, 1)))
         raw = mode.simulate(FlatField(), acquisition, rng=np.random.default_rng(42))

@@ -11,19 +11,19 @@ from orsia_foundations.precision import Float, FloatArray, FloatDType, require_f
 
 from .acquisition import Acquisition
 from .components import EntranceOptics, FocalPlaneArray, PixelAddress
-from .instruments.filter_based_imager import FilterBasedImager
-from .instruments.optical_instrument import (
+from .optics.filter_based import FilterBasedImager
+from .optics.model import (
     OpticalInstrument,
     covered_wavelengths,
     validate_coordinates,
 )
-from .instruments.slit_spectrometer import SlitSpectrometer
+from .optics.slit import SlitOptics
 from .projection import CentralDetectorProjection
 
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from orsia_foundations.pose import OpticalFrame, PoseTrack
+    from orsia_foundations.pose import PoseTrack
 
     from .scheduling import ReadSchedule
 
@@ -53,7 +53,6 @@ class GenericCamera[O: OpticalInstrument]:
         timing: ReadSchedule,
         pose: PoseTrack,
         *,
-        optical_frame: OpticalFrame,
         time_samples_per_exposure: int,
         max_ray_slope_step: float | None = None,
     ) -> Acquisition:
@@ -62,7 +61,6 @@ class GenericCamera[O: OpticalInstrument]:
         Args:
             timing: Complete native read schedule with a UTC epoch.
             pose: ITRF pupil pose on the schedule's epoch.
-            optical_frame: Camera optical frame; `pose` must reference the same instance.
             time_samples_per_exposure: Positive integer number of time quadrature points
                 per open segment, split at optical time knots and declared scene breaks.
             max_ray_slope_step: With None, use adaptive angular quadrature. Otherwise,
@@ -75,15 +73,13 @@ class GenericCamera[O: OpticalInstrument]:
             Acquisition for repeated predictions with these inputs. Read timing and pose
             are retained; keep the optical configuration and pose fixed during use.
         Raises:
-            ValueError: Incompatible frames, epoch, pixel addresses or quadrature controls.
+            ValueError: Invalid terrestrial frame, epoch, pixel addresses or quadrature controls.
         """
         # Keep SciPy integration out of the camera import path until an acquisition is configured.
         from .optical_charge import prepare_native_optics
 
         return Acquisition(
-            prepare_native_optics(
-                timing, self, pose, optical_frame, time_samples_per_exposure, max_ray_slope_step
-            )
+            prepare_native_optics(timing, self, pose, time_samples_per_exposure, max_ray_slope_step)
         )
 
 
@@ -96,9 +92,9 @@ def detector_projection(
     """Build the nominal detector projection for a built-in camera model.
 
     Args:
-        camera: Assembled camera with a FilterBasedImager or SlitSpectrometer.
+        camera: Assembled camera with a FilterBasedImager or SlitOptics.
         wavelength_nm: One finite positive vacuum wavelength in nm, required for a
-            SlitSpectrometer and omitted for a FilterBasedImager.
+            SlitOptics and omitted for a FilterBasedImager.
         detector_id: Selected detector. Required if the FPA has multiple detectors.
 
     Returns:
@@ -121,10 +117,10 @@ def detector_projection(
         return CentralDetectorProjection(
             entrance, detector.shape_rc, detector.pitch_xy_m, placement.optical_axis_rc
         )
-    if not isinstance(instrument, SlitSpectrometer):
+    if not isinstance(instrument, SlitOptics):
         raise TypeError("instrument has no built-in detector projection")
     if wavelength_nm is None or not isfinite(wavelength_nm) or wavelength_nm <= 0:
-        raise ValueError("SlitSpectrometer requires a finite positive wavelength_nm")
+        raise ValueError("SlitOptics requires a finite positive wavelength_nm")
     row, col = instrument.reference_detector_rc
     shift_m = instrument.dispersion_m_per_nm * (
         float(wavelength_nm) - instrument.reference_wavelength_nm

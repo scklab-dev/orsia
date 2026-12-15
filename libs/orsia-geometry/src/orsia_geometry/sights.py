@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from orsia_foundations.arrays import Float64Vector, FloatDenseMatrix, IndexVector, UInt8Vector
     from orsia_foundations.image import PixelAddress, PixelAddresses
-    from orsia_foundations.pose import OpticalFrame, PoseTrack, Vector3
+    from orsia_foundations.pose import PoseTrack, Vector3
     from orsia_foundations.timebase import OpticalWindows
 
     from .terrain import Terrain
@@ -38,10 +38,9 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class LineOfSight:
-    """One read-only float64 unit vector in a specific optical frame."""
+    """One read-only float64 unit vector in optical coordinates."""
 
     unit_direction: Vector3
-    optical_frame: OpticalFrame
 
     def __post_init__(self) -> None:
         _check_unit_rows(self.unit_direction[None, :])
@@ -50,41 +49,36 @@ class LineOfSight:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class LinesOfSight:
-    """Dated-read order of optical directions; index -1 represents a row of NaNs."""
+    """Optical directions in read order.
+
+    Attributes:
+        unit_directions: Read-only float64 snapshot (N, 3). An all-NaN row
+            represents an unknown direction.
+    """
 
     unit_directions: FloatDenseMatrix[np.float64]
-    optical_frames: tuple[OpticalFrame, ...]
-    frame_index: IndexVector
 
     def __post_init__(self) -> None:
-        directions, index = self.unit_directions, self.frame_index
-        frames = tuple(self.optical_frames)
-        if index.dtype != np.intp or index.ndim != 1 or directions.shape != (index.size, 3):
-            raise ValueError("visées must have one intp frame index per direction triple")
-        if (
-            np.any((index < -1) | (index >= len(frames)))
-            or not np.isnan(directions[index < 0]).all()
-        ):
-            raise ValueError("visées require a known frame or an explicit unknown direction")
-        _check_unit_rows(directions[index >= 0])
+        directions = self.unit_directions
+        if directions.ndim != 2 or directions.shape[1] != 3:
+            raise ValueError("optical directions must have shape (N, 3)")
+        _check_unit_rows(directions[~np.isnan(directions).all(axis=1)])
         object.__setattr__(self, "unit_directions", _snapshot(directions))
-        object.__setattr__(self, "frame_index", _snapshot(index))
-        object.__setattr__(self, "optical_frames", frames)
 
     def at(self, position: int) -> LineOfSight | None:
-        """Read the visée and its frame at the explicit input position.
+        """Read the optical direction at the explicit input position.
 
         Returns:
             The visée, or `None` when the direction is unknown.
         Raises:
             IndexError: The position is not on the visée axis.
         """
-        if not 0 <= position < self.frame_index.size:
+        if not 0 <= position < len(self.unit_directions):
             raise IndexError("position is outside the visée axis")
-        index = self.frame_index[position]
-        if index == -1:
+        direction = self.unit_directions[position]
+        if np.isnan(direction).all():
             return None
-        return LineOfSight(self.unit_directions[position], self.optical_frames[index])
+        return LineOfSight(direction)
 
 
 class MissingBoundary(Enum):
@@ -96,11 +90,6 @@ class MissingBoundary(Enum):
 
 class InstrumentViewingGeometry(Protocol):
     """Supply directions for physical pixels in the shared optical frame."""
-
-    @property
-    def optical_frame(self) -> OpticalFrame:
-        """Input frame of the pose rotations."""
-        ...
 
     def center_los(self, pixel: PixelAddress, t_s: float) -> Vector3 | None:
         """Return a unit optical direction or `None` for an unknown centre."""
@@ -203,9 +192,9 @@ def locate_centers(
     Returns:
         Ground contacts in pixel order, in the terrain horizontal CRS and vertical datum.
     Raises:
-        ValueError: Inputs, optical frames, epoch or a provider output are invalid.
+        ValueError: Inputs, terrestrial frame, epoch or a provider output are invalid.
     """
-    _check_pose(viewing, pose, epoch_utc)
+    _check_pose(pose, epoch_utc)
     n = len(pixels.rc)
     if times_s.dtype != np.float64 or times_s.shape != (n,) or not np.isfinite(times_s).all():
         raise ValueError("centre times must be a finite float64 vector aligned to pixels")
@@ -254,7 +243,7 @@ def locate_footprints(
     Raises:
         ValueError: Windows, positions, pose conventions or angular geometry are invalid.
     """
-    _check_pose(viewing, pose, epoch_utc)
+    _check_pose(pose, epoch_utc)
     n = len(pixels.rc)
     if windows.bounds_s.shape[0] != n:
         raise ValueError("optical windows must align to the full pixel axis")
@@ -427,16 +416,10 @@ def _intersect(surface: Terrain, pose, direction: Vector3):
     return hit
 
 
-def _check_pose(viewing: InstrumentViewingGeometry, pose: PoseTrack, epoch: datetime) -> None:
+def _check_pose(pose: PoseTrack, epoch: datetime) -> None:
     validate_utc_epoch(epoch)
-    if (
-        pose.validity.epoch != epoch
-        or pose.optical_frame is not viewing.optical_frame
-        or pose.earth_frame != "ITRF"
-    ):
-        raise ValueError(
-            "viewing and pose must use the same optical frame and UTC epoch and an ITRF pose"
-        )
+    if pose.validity.epoch != epoch or pose.earth_frame != "ITRF":
+        raise ValueError("the pose must use ITRF and the same UTC epoch")
 
 
 def _pose_at(pose: PoseTrack, time: float) -> tuple[Vector3, FloatDenseMatrix[np.float64]]:

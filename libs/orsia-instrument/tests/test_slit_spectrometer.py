@@ -17,7 +17,7 @@ from orsia_instrument import (
     GaussianPSF,
     GenericCamera,
     IdealPointImage,
-    SlitSpectrometer,
+    SlitOptics,
     detector_projection,
     optical_response,
 )
@@ -25,7 +25,7 @@ from orsia_instrument import (
 EPOCH = datetime(2025, 1, 1, tzinfo=UTC)
 ENTRANCE = EntranceOptics(0.1, 0.04, 0.8)
 FPA = Detector("slit-fpa", (3, 3), (0.001, 0.002), 0.5)
-SLIT = SlitSpectrometer(
+SLIT = SlitOptics(
     slit_x_bounds_m=(-0.0015, 0.0015),
     slit_y_bounds_m=(-0.003, 0.003),
     reference_detector_rc=(1.0, 1.0),

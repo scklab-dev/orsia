@@ -1,6 +1,5 @@
-"""Share optical frame identity and the interface of a dated pupil pose."""
+"""Define the dated pose of the entrance pupil in ITRF."""
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
 import numpy as np
@@ -13,30 +12,17 @@ type Rotation3 = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 type EarthFrame = Literal["ITRF"]
 
 
-@dataclass(frozen=True, slots=True, eq=False)
-class OpticalFrame:
-    """Three oriented optical axes; share the same instance to declare a common frame."""
-
-    axes: tuple[str, str, str]
-
-    def __post_init__(self) -> None:
-        axes = tuple(self.axes)
-        if len(axes) != 3 or any(not isinstance(axis, str) or not axis for axis in axes):
-            raise ValueError("an optical frame must describe its three oriented axes")
-        object.__setattr__(self, "axes", axes)
-
-
 class PoseTrack(Protocol):
-    """Evaluate a pupil pose on a closed interval with one UTC epoch."""
+    """Evaluate a pupil pose on a closed interval with one UTC epoch.
+
+    Optical axes are right-handed. +z points towards the scene along the optical
+    axis. In the ideal focal plane +x follows increasing columns and +y increasing
+    rows. Each rotation maps these axes into ITRF for the chosen camera mount.
+    """
 
     @property
     def validity(self) -> TimeInterval:
         """Closed interval in elapsed SI seconds, with its UTC epoch."""
-        ...
-
-    @property
-    def optical_frame(self) -> OpticalFrame:
-        """Input frame of the rotations from optical to terrestrial axes."""
         ...
 
     @property

@@ -1,10 +1,16 @@
 # Orsia Observations
 
-`orsia_observations` aligns and combines calibrated products and selects measurements for [retrieval](../orsia-inverse/README.md). For fixed-filter cameras, [Instrument](../orsia-instrument/README.md#produce-level-1b-frames) produces the Level 1B bands, including the mapping to the original reads. The same analysis operations accept imported radiance images.
+`orsia_observations` aligns and combines calibrated products and selects measurements for [retrieval](../orsia-inverse/README.md). [Instrument](../orsia-instrument/README.md#process-an-acquisition) registers and combines samples according to the selected instrument. Use Observations for analysis choices such as combining independent passes.
+
+## Select Level 1B components
+
+For `orsia_instrument.products.L1B`, pass the product to [`select_measurements`](src/orsia_observations/selection.py). Positions index `l1b.values` in measurement order, then component order. Selection retains valid components in request order, even when their measurement is incomplete. Check `cycle_closed` and `complete` before selection if the analysis requires either condition. The result lists excluded positions and their status codes. If no component remains, the function returns `SelectionRejection`.
+
+The selected response predicts the same positions. The signed bias and both covariance axes follow the retained order. If any entry of the requested covariance is unknown, the selection reports `covariance=None`. An external `L1B` can supply its own component response without detector reads.
 
 ## Band placement, resampling, and selection
 
-If the model predicts native measurements, [select reads](#select-measurements) from `l1b.native`. For image analysis, start with `l1b.bands[band_id]`. [Change grids](#change-grids) before combining measurements of the same band if the exposures cover different ground areas.
+For the [fixed-filter frame interface](../orsia-instrument/README.md#produce-level-1b-frames), [select reads](#select-measurements) from `l1b.native` or start with `l1b.bands[band_id]` for image analysis. [Change grids](#change-grids) before combining measurements of the same band if the exposures cover different ground areas. The image operations also accept imported radiance images.
 
 ![Instrument assembles calibrated reads into bands. Observations selects native reads or pixels from these bands or imported images.](diagrams/measurement-paths.svg)
 

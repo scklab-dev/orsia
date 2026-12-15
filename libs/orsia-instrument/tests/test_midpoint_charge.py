@@ -26,14 +26,19 @@ from orsia_instrument import (
     GenericCamera,
     IdealPointImage,
     LinearVariableFilter,
-    LinearVariableFilterImager,
-    SlitSpectrometer,
+    LinearVariableFilterOptics,
+    SlitOptics,
 )
 from orsia_instrument.readout import ReadoutLaw
 from orsia_instrument.scheduling import ReadSchedule
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
-CAMERA = finite_band_camera(FocalPlaneArray.single(Detector("chip", (1, 2), (0.008, 0.008), 0.9)))
+CAMERA = finite_band_camera(
+    FocalPlaneArray.single(
+        Detector("chip", (1, 2), (0.008, 0.008), 0.9, readout=ReadoutLaw(1, 0, 0, 0, 1e7)),
+        adc_max_dn=65535,
+    )
+)
 
 
 class Scan(_StaticPose):
@@ -77,7 +82,6 @@ def acquisition(timing, camera=CAMERA, *, stop=10, step=0.021):
     return camera.acquisition(
         timing,
         pose,
-        optical_frame=pose.optical_frame,
         time_samples_per_exposure=2,
         max_ray_slope_step=step,
     )
@@ -117,8 +121,7 @@ def test_mixed_cycles_integrate_both_reads_of_dimming_scene_and_multiple_opening
     )
 
     scene.samples.clear()
-    law = ReadoutLaw(1, 0, 0, 0, 1e7, adc_max_dn_override=65535)
-    reads = acq.simulate_reads(scene, law, np.random.default_rng(7), sampling="midpoint")
+    reads = acq.simulate_reads(scene, np.random.default_rng(7), sampling="midpoint")
     assert [t for _, t in scene.samples if 2 <= t <= 6] == [4]
     assert reads.dn[0] >= reads.dn[1] and reads.dn[2] == 0
 
@@ -185,7 +188,7 @@ def test_transition_and_unavailable_centre():
 @pytest.mark.parametrize(
     "instrument",
     [
-        SlitSpectrometer(
+        SlitOptics(
             slit_x_bounds_m=(-0.004, 0.004),
             slit_y_bounds_m=(-0.004, 0.004),
             reference_detector_rc=(0, 1),
@@ -194,7 +197,7 @@ def test_transition_and_unavailable_centre():
             dispersion_m_per_nm=1e-4,
             optical_psf=IdealPointImage(),
         ),
-        LinearVariableFilterImager(
+        LinearVariableFilterOptics(
             LinearVariableFilter(
                 reference_transmission=SpectralCurve(
                     np.array([470, 530], dtype=np.float64), np.ones(2, dtype=np.float64)

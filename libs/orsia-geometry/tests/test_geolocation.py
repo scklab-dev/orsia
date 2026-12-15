@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from orsia_foundations.detector_mapping import DetectorCoordinates, OpticalDirections
-from orsia_foundations.pose import OpticalFrame, PoseTrack
+from orsia_foundations.pose import PoseTrack
 from orsia_foundations.radiometry import pupil_ray
 from orsia_foundations.time import TimeInterval
 from orsia_geometry.earth.geodetic import from_geocentric, to_geocentric
@@ -115,7 +115,6 @@ def _geometry(monkeypatch, origin, dates=None):
         lambda t: np.broadcast_to(PLATFORM, (len(t), 3, 3)),
         OpticalMount(np.array(offset, dtype=np.float64), PLATFORM.T @ EARTH.T @ OPTICAL_TO_ITRF),
         frame="GCRS",
-        optical_frame=OpticalFrame(("x", "y", "z")),
     )
 
 
@@ -163,7 +162,7 @@ def test_pose_track_agrees_with_direct_and_composed_batches(monkeypatch):
             OPTICAL_TO_ITRF, (len(times_s), 3, 3)
         )
 
-    direct = OpticalPoseModel(composed.validity, pose_at, optical_frame=composed.optical_frame)
+    direct = OpticalPoseModel(composed.validity, pose_at)
     direction_i = np.array([0, 0, 1], dtype=np.float64)
     times = np.array([4.0, 1.25, 0.0, 1.25], dtype=np.float64)
     for model in (direct, composed):
@@ -173,9 +172,7 @@ def test_pose_track_agrees_with_direct_and_composed_batches(monkeypatch):
             p, r = track.at(float(t))
             np.testing.assert_array_equal(p, origins[i])
             np.testing.assert_array_equal(r, rotations[i])
-            ray = pupil_ray(
-                track, direction_i, float(t), optical_frame=track.optical_frame, epoch=EPOCH
-            )
+            ray = pupil_ray(track, direction_i, float(t), epoch=EPOCH)
             assert ray.earth_frame == "ITRF"
             np.testing.assert_array_equal(ray.origin_m, origin)
             np.testing.assert_array_equal(ray.unit_direction, [-1.0, 0.0, 0.0])

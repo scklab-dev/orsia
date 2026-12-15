@@ -16,7 +16,7 @@ from orsia_foundations.covariance import Covariance
 from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
 from orsia_foundations.image import PixelAddresses
-from orsia_foundations.pose import EarthFrame, OpticalFrame
+from orsia_foundations.pose import EarthFrame
 from orsia_foundations.radiometry import (
     PredictionStatus,
     PupilRay,
@@ -32,7 +32,7 @@ from orsia_geometry.footprints import compare_footprints
 from orsia_geometry.remap.grids.affine import RasterGrid
 from orsia_geometry.sights import FootprintDiscretization, locate_footprints
 from orsia_geometry.terrain import Wgs84Terrain
-from orsia_instrument import InterferometerChannel, PartiallySampledInterferometer, SteppedOPD
+from orsia_instrument import InterferometerChannel, MultiChannelOptics, SteppedOPD
 from orsia_instrument.acquisition import SpectralTimeline
 from orsia_instrument.calibration import RadiometricCalibration, calibrate
 from orsia_instrument.camera import GenericCamera
@@ -40,17 +40,17 @@ from orsia_instrument.components import Detector, DetectorPlacement, EntranceOpt
 from orsia_instrument.filters.fabry_perot import FabryPerotFilter
 from orsia_instrument.filters.mosaic import FilterMosaic
 from orsia_instrument.filters.optical_filter import OpticalFilter, lorentzian_transmission
-from orsia_instrument.instruments.fabry_perot_imager import FabryPerotImager
-from orsia_instrument.instruments.fixed_filter_imager import FixedFilterImager
-from orsia_instrument.instruments.optical_instrument import FieldWindow, OpticalCoverageError
-from orsia_instrument.instruments.slit_spectrometer import SlitSpectrometer
-from orsia_instrument.instruments.spatial_heterodyne_spectrometer import (
+from orsia_instrument.optics.fabry_perot import FabryPerotOptics
+from orsia_instrument.optics.fixed_filter import FixedFilterOptics
+from orsia_instrument.optics.model import FieldWindow, OpticalCoverageError
+from orsia_instrument.optics.slit import SlitOptics
+from orsia_instrument.optics.spatial_heterodyne import (
     SHSPortRegion,
-    SpatialHeterodyneSpectrometer,
+    SpatialHeterodyneOptics,
 )
-from orsia_instrument.instruments.two_beam_interferometer import (
+from orsia_instrument.optics.two_beam import (
     InterferometerOutputPort,
-    TwoBeamInterferometer,
+    TwoBeamOptics,
 )
 from orsia_instrument.psf import IdealPointImage
 from orsia_instrument.readout import ReadoutLaw, simulate_reads
@@ -64,7 +64,6 @@ from orsia_observations.selection import MeasurementSelection, select_measuremen
 from orsia_scene.raster import raster_radiance
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
-FRAME = OpticalFrame(("right", "up", "forward"))
 VALIDITY = TimeInterval(EPOCH, 0, 4)
 NM = SpectralCoordinate.WAVELENGTH_NM
 CM1 = SpectralCoordinate.WAVENUMBER_CM1
@@ -75,7 +74,6 @@ def f64(value):
 
 
 class Pose:
-    optical_frame = FRAME
     earth_frame: EarthFrame = "ITRF"
 
     def __init__(self, validity=VALIDITY):
@@ -103,6 +101,13 @@ def camera():
     return finite_band_camera(FocalPlaneArray.single(Detector("chip", (1, 2), (0.008, 0.008), 0.9)))
 
 
+def with_readout(camera, law, maximum):
+    placement = camera.fpa.placement()
+    detector = replace(placement.detector, readout=law)
+    installed = replace(placement, detector=detector, adc_max_dn=maximum)
+    return replace(camera, fpa=FocalPlaneArray((installed,)))
+
+
 def schedule(*, split=False):
     # Two reads of the same cycle (late, then early in native order), an independent
     # pixel in a second filter block, a shutter-closed reset cycle and a later reset.
@@ -128,7 +133,6 @@ def predict(timing, field, *, pose=None, instrument=None, samples=1):
     acquisition = (instrument or camera()).acquisition(
         timing,
         pose or Pose(),
-        optical_frame=FRAME,
         time_samples_per_exposure=samples,
     )
     return acquisition.charge(field)
@@ -148,7 +152,6 @@ def response(
     acquisition = instrument.acquisition(
         timing,
         pose or Pose(),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     return acquisition.read_response(scale)
@@ -185,9 +188,7 @@ def test_native_scene_time_breaks_split_only_open_physical_increments():
 
     timing, instrument, pose = schedule(), camera(), Pose()
     scene = Switching()
-    acquisition = instrument.acquisition(
-        timing, pose, optical_frame=FRAME, time_samples_per_exposure=1
-    )
+    acquisition = instrument.acquisition(timing, pose, time_samples_per_exposure=1)
     baseline = acquisition.charge(LinearField()).electrons
     pose.times.clear()
     target = baseline * f64([2.75, 2.5, 2.5, 0, 7])
@@ -199,12 +200,10 @@ def test_native_scene_time_breaks_split_only_open_physical_increments():
     rng = NoiselessDraws()
     raw = simulate_reads(
         timing,
-        instrument,
+        with_readout(instrument, ReadoutLaw(1, 0, 0, 0, 1e30), 100),
         Pose(),
         scene,
-        ReadoutLaw(1, 0, 0, 0, 1e30, adc_max_dn_override=100),
         cast(Any, rng),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     assert raw.received.all() and rng.means is not None
@@ -228,13 +227,12 @@ class RasterScanPose(Pose):
 
 
 def _raster_acquisition(pose, *, time_samples=1, step=None):
-    detector = Detector("chip", (1, 1), (0.008, 0.008), 0.9)
-    instrument = finite_band_camera(FocalPlaneArray.single(detector))
+    detector = Detector("chip", (1, 1), (0.008, 0.008), 0.9, readout=ReadoutLaw(1, 0, 0, 0, 1e30))
+    instrument = finite_band_camera(FocalPlaneArray.single(detector, adc_max_dn=100))
     timing = uniform_plan(detector, epoch=EPOCH, first_start_s=0, duration_s=1).resolve()
     return instrument.acquisition(
         timing,
         pose,
-        optical_frame=FRAME,
         time_samples_per_exposure=time_samples,
         max_ray_slope_step=step,
     )
@@ -284,8 +282,7 @@ def test_explicit_slope_sampling_detects_a_narrow_band_between_adaptive_nodes(le
     acquisition = _raster_acquisition(pose, step=0.001)
     np.testing.assert_allclose(acquisition.charge(scene).electrons[0], expected, rtol=4e-5)
     rng = NoiselessDraws()
-    law = ReadoutLaw(1, 0, 0, 0, 1e30, adc_max_dn_override=100)
-    assert acquisition.simulate_reads(scene, law, cast(Any, rng)).received[0]
+    assert acquisition.simulate_reads(scene, cast(Any, rng)).received[0]
     assert rng.means is not None
     np.testing.assert_allclose(rng.means, [expected], rtol=4e-5)
 
@@ -306,20 +303,15 @@ def test_slope_step_rejects_an_excessive_number_of_rays(step):
 @pytest.mark.parametrize("count", [0, 1.5, True, np.bool_(True)])
 def test_time_count_is_explicit_and_integer(count):
     with pytest.raises(ValueError, match="positive integer"):
-        camera().acquisition(
-            schedule(), Pose(), optical_frame=FRAME, time_samples_per_exposure=count
-        )
+        camera().acquisition(schedule(), Pose(), time_samples_per_exposure=count)
 
 
 def test_contract_checks_and_unavailable_prefixes():
     timing, instrument = schedule(), camera()
-    with pytest.raises(ValueError, match="optical frame"):
-        instrument.acquisition(
-            timing,
-            Pose(),
-            optical_frame=OpticalFrame(FRAME.axes),
-            time_samples_per_exposure=1,
-        )
+    wrong_pose = cast(Any, Pose())
+    wrong_pose.earth_frame = "GCRS"
+    with pytest.raises(ValueError, match="ITRF"):
+        instrument.acquisition(timing, wrong_pose, time_samples_per_exposure=1)
     late_epoch = TimeInterval(EPOCH + timedelta(seconds=1), 0, 4)
     with pytest.raises(ValueError, match="epoch"):
         predict(timing, LinearField(), pose=Pose(late_epoch))
@@ -351,12 +343,10 @@ def test_contract_checks_and_unavailable_prefixes():
     assert np.isnan(lost.electrons[:3]).all()
     raw = simulate_reads(
         timing,
-        instrument,
+        with_readout(instrument, ReadoutLaw(1, 0, 0, 0, 1e9), 100),
         Pose(),
         Gap(),
-        ReadoutLaw(1, 0, 0, 0, 1e9, adc_max_dn_override=100),
         np.random.default_rng(1),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     assert (raw.flags[:3] == ReadFlag.MODEL_UNAVAILABLE).all() and not raw.received[:3].any()
@@ -379,12 +369,10 @@ def test_missing_dated_optics_reject_only_dependent_reads(monkeypatch):
     np.testing.assert_array_equal(np.isfinite(result.electrons), [False, False, True, True, True])
     raw = simulate_reads(
         t,
-        c,
+        with_readout(c, ReadoutLaw(1, 0, 0, 0, 1e9), 100),
         Pose(),
         field,
-        ReadoutLaw(1, 0, 0, 0, 1e9, adc_max_dn_override=100),
         np.random.default_rng(42),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     np.testing.assert_array_equal(raw.received, [False, False, True, True, True])
@@ -456,7 +444,7 @@ def test_narrow_lorentzian_charge_matches_the_finite_band_moment(centre, tabulat
     flat = replace(
         base,
         entrance=replace(base.entrance, transmission=band),
-        instrument=FixedFilterImager(OpticalFilter(1), IdealPointImage()),
+        instrument=FixedFilterOptics(OpticalFilter(1), IdealPointImage()),
     )
     law = lorentzian_transmission(centre_nm=centre, fwhm_nm=width)
     filtered = replace(flat, instrument=replace(flat.instrument, filter=OpticalFilter(law)))
@@ -500,18 +488,15 @@ def test_simulation_draws_physical_increments_and_preserves_distinct_flags():
         lambda _, i: [7, 7, 23, 3, 5][i],
         0,
         lambda _, i: [10, 10, 30, 20, 200][i],
-        adc_max_dn_override=10,
     )
     for count in (1, 3):
         rng = NoiselessDraws()
         raw = simulate_reads(
             t,
-            c,
+            with_readout(c, law, 10),
             Pose(),
             Table("zero"),
-            law,
             cast(Any, rng),
-            optical_frame=FRAME,
             time_samples_per_exposure=count,
         )
         assert raw.received.all()
@@ -521,31 +506,32 @@ def test_simulation_draws_physical_increments_and_preserves_distinct_flags():
     with pytest.raises(ValueError, match="constant"):
         simulate_reads(
             t,
-            c,
+            with_readout(c, replace(law, full_well_e=lambda _, i: i + 1.0), 10),
             Pose(),
             Table("zero"),
-            replace(law, full_well_e=lambda _, i: i + 1.0),
             np.random.default_rng(7),
-            optical_frame=FRAME,
             time_samples_per_exposure=1,
         )
     unknown = simulate_reads(
         t,
-        c,
+        with_readout(c, replace(law, dark_rate_e_s=lambda _, i: None if i == 1 else 0), 10),
         Pose(),
         Table("zero"),
-        replace(law, dark_rate_e_s=lambda _, i: None if i == 1 else 0),
         np.random.default_rng(7),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     np.testing.assert_array_equal(unknown.received, [False, False, True, True, True])
 
 
-def test_simulation_uses_each_installed_adc_unless_explicitly_overridden():
-    detector = Detector("a", (1, 1), (0.008, 0.008), 0.9)
+def test_simulation_uses_only_scheduled_detector_laws_and_installed_adcs():
+    law = ReadoutLaw(1, lambda _, i: (0, 4095, 4095.25)[i], 0, 0, 1e9)
+    detector = Detector("a", (1, 1), (0.008, 0.008), 0.9, readout=law)
     a = DetectorPlacement(detector, (0, 0), adc_max_dn=4095)
-    b = DetectorPlacement(replace(detector, detector_id="b"), (0.008, 0), adc_max_dn=8191)
+    b = DetectorPlacement(
+        replace(detector, detector_id="b", readout=replace(law, offset_dn=5000)),
+        (0.008, 0),
+        adc_max_dn=8191,
+    )
     c = finite_band_camera(FocalPlaneArray((a, b)))
     t = ReadSchedule(
         epoch=EPOCH,
@@ -560,31 +546,34 @@ def test_simulation_uses_each_installed_adc_unless_explicitly_overridden():
         accumulation_bounds_s=f64([[0, 1], [0, 1], [1, 2]]),
         windows=OpticalWindows(np.empty((3, 0, 2), dtype=np.float64)),
     )
-    law = ReadoutLaw(1, lambda _, i: (5000, 4095, 4095.25)[i], 0, 0, 1e9)
 
-    def run(electronics, camera=c, timing=t):
+    def run(camera=c, timing=t):
         return simulate_reads(
             timing,
             camera,
             Pose(),
             Table("zero"),
-            electronics,
             np.random.default_rng(7),
-            optical_frame=FRAME,
             time_samples_per_exposure=1,
         )
 
-    installed = run(law)
+    installed = run()
     np.testing.assert_array_equal(installed.dn, [5000, 4095, 4095])
     np.testing.assert_array_equal(installed.flags, [0, 0, ReadFlag.ADC_HIGH_CLIP])
-    variant = run(replace(law, adc_max_dn_override=5000))
+    variant = run(replace(c, fpa=FocalPlaneArray((replace(a, adc_max_dn=5000), b))))
     np.testing.assert_array_equal(variant.dn, [5000, 4095, 4095])
     assert not variant.flags.any() and c.fpa.placement("a").adc_max_dn == 4095
 
+    missing = replace(
+        c, fpa=FocalPlaneArray((a, replace(b, detector=replace(b.detector, readout=None))))
+    )
+    with pytest.raises(ValueError, match="readout law for detector 'b'"):
+        run(missing)
+    assert run(missing, t.select(slice(1, 2))).received[0]
     optical_only_b = replace(c, fpa=FocalPlaneArray((a, replace(b, adc_max_dn=None))))
     with pytest.raises(ValueError, match="unspecified for detector 'b'"):
-        run(law, camera=optical_only_b)
-    assert run(law, camera=optical_only_b, timing=t.select(slice(1, 2))).received[0]
+        run(camera=optical_only_b)
+    assert run(camera=optical_only_b, timing=t.select(slice(1, 2))).received[0]
 
 
 def test_response_attachment_requires_the_calibrated_axis_and_normalization():
@@ -604,9 +593,7 @@ def test_response_attachment_requires_the_calibrated_axis_and_normalization():
     assert not scale.electrons_per_unit.flags.writeable
 
     def model(sensitivity):
-        acquisition = c.acquisition(
-            sensitivity.timing, Pose(), optical_frame=FRAME, time_samples_per_exposure=1
-        )
+        acquisition = c.acquisition(sensitivity.timing, Pose(), time_samples_per_exposure=1)
         return acquisition.read_response(sensitivity)
 
     reordered = t.select(slice(None, None, -1))
@@ -650,12 +637,10 @@ def test_filter_uniform_simulated_and_decoded_to_fit_with_missing_read():
     cal = RadiometricCalibration(model.sensitivity, 1, 10, 0, error_model)
     generated = simulate_reads(
         t,
-        c,
+        with_readout(c, ReadoutLaw(1, 10, 0, 0, 1e9), 1_000_000),
         pose,
         LinearField(1.25),
-        ReadoutLaw(1, 10, 0, 0, 1e9, adc_max_dn_override=1_000_000),
         np.random.default_rng(29),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     accepted = np.array([True, False, True, True, True])
@@ -715,8 +700,6 @@ def test_uniform_and_mosaic_footprint_unions_without_a_radiance_or_raster():
             return f64([6378137 + 100_000, 0, 0]), f64([[0, 0, -1], [1, 0, 0], [0, -1, 0]])
 
     class Viewing:
-        optical_frame = FRAME
-
         def __init__(self, camera):
             self.camera = camera
 
@@ -812,7 +795,7 @@ def shs_camera(*, both=False, stacked=False, two_rows=False, support=(495, 500))
         1.0,
         active_size_xy_m=(0.0004, 0.001),
     )
-    instrument = SpatialHeterodyneSpectrometer(
+    instrument = SpatialHeterodyneOptics(
         2e6,
         atan(0.25),
         1,
@@ -901,12 +884,10 @@ def test_shs_native_response_tabulated_agreement_and_hole_in_port_samples():
         predict(wrong, LinearField(), instrument=c)
     raw = simulate_reads(
         t,
-        c,
+        with_readout(c, ReadoutLaw(1, 0, 0, 0, 1e9), 1_000_000),
         Pose(),
         LinearField(1.05),
-        ReadoutLaw(1, 0, 0, 0, 1e9, adc_max_dn_override=1_000_000),
         np.random.default_rng(44),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     assert raw.received.all()
@@ -981,7 +962,7 @@ def _spectrometer_schedule(*, shs):
 def _slit_for_shs_comparison(shs):
     return GenericCamera(
         replace(shs.entrance, transmission=SpectralCurve(f64([495, 500]), f64([0.8, 0.8]))),
-        SlitSpectrometer(
+        SlitOptics(
             slit_x_bounds_m=(-0.00015, 0.00015),
             slit_y_bounds_m=(-0.01, 0.01),
             reference_detector_rc=(0, 1),
@@ -1045,12 +1026,10 @@ def test_shs_absorption_fit_and_preflight_against_slit():
     rng = NoiselessDraws()
     raw = simulate_reads(
         t,
-        shs,
+        with_readout(shs, ReadoutLaw(1, 0, 0, 0, 1e9), 1_000_000),
         Pose(),
         field,
-        ReadoutLaw(1, 0, 0, 0, 1e9, adc_max_dn_override=1_000_000),
         cast(Any, rng),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     assert raw.received.all() and rng.means is not None
@@ -1156,7 +1135,7 @@ def test_repeat_reads_share_shot_noise_with_or_without_port_labels(shs):
         )
         c = GenericCamera(
             replace(base.entrance, pupil_area_m2=2e-15),
-            TwoBeamInterferometer(
+            TwoBeamOptics(
                 opd_m=0,
                 plus_port=port,
                 transmission=SpectralCurve(f64([450, 550]), f64([1, 1])),
@@ -1182,12 +1161,10 @@ def test_repeat_reads_share_shot_noise_with_or_without_port_labels(shs):
     rng = NoiselessDraws()
     raw = simulate_reads(
         t,
-        c,
+        with_readout(c, ReadoutLaw(1, 0, 0, 0, 1e9), 1_000_000),
         Pose(),
         LinearField(),
-        ReadoutLaw(1, 0, 0, 0, 1e9, adc_max_dn_override=1_000_000),
         cast(Any, rng),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     assert rng.means is not None and not raw.flags.any()
@@ -1241,7 +1218,7 @@ def _psi_camera(reference, band, paths_m):
     port = InterferometerOutputPort(
         row_bounds=rows, column_bounds=cols, optical_axis_rc=(0, (shape[1] - 1) / 2)
     )
-    branch = TwoBeamInterferometer(
+    optics = TwoBeamOptics(
         opd_m=SteppedOPD(
             validity=VALIDITY, switch_times_s=(2, 3)[: len(paths_m) - 1], paths_m=paths_m
         ),
@@ -1249,21 +1226,21 @@ def _psi_camera(reference, band, paths_m):
         transmission=band,
     )
     channel = InterferometerChannel(
-        instrument=branch, row_bounds=rows, column_bounds=cols, pupil_fraction=1
+        instrument=optics, row_bounds=rows, column_bounds=cols, pupil_fraction=1
     )
-    return replace(reference, instrument=PartiallySampledInterferometer(channels=(channel,)))
+    return replace(reference, instrument=MultiChannelOptics(channels=(channel,)))
 
 
-def _psi_branch(camera_):
-    branch = camera_.instrument.channels[0].instrument
-    assert isinstance(branch, TwoBeamInterferometer) and isinstance(branch.opd_m, SteppedOPD)
-    return branch, branch.opd_m
+def _psi_channel_optics(camera_):
+    optics = camera_.instrument.channels[0].instrument
+    assert isinstance(optics, TwoBeamOptics) and isinstance(optics.opd_m, SteppedOPD)
+    return optics, optics.opd_m
 
 
 def _psi_with_steps(camera_, **changes):
-    branch, steps = _psi_branch(camera_)
+    optics, steps = _psi_channel_optics(camera_)
     channel = replace(
-        camera_.instrument.channels[0], instrument=replace(branch, opd_m=replace(steps, **changes))
+        camera_.instrument.channels[0], instrument=replace(optics, opd_m=replace(steps, **changes))
     )
     return replace(camera_, instrument=replace(camera_.instrument, channels=(channel,)))
 
@@ -1275,10 +1252,10 @@ def test_fringed_charge_checks_for_known_zero_before_partitioning(model):
     lo, hi = (450, 550) if model == "two-beam" else (400, 2500)
     band = SpectralCurve(f64([lo, hi]), f64([1, 1]))
     if model == "two-beam":
-        branch, _ = _psi_branch(_psi_camera(base, band, (0.1,)))
-        instrument = replace(branch, opd_m=0.1)
+        optics, _ = _psi_channel_optics(_psi_camera(base, band, (0.1,)))
+        instrument = replace(optics, opd_m=0.1)
     else:
-        instrument = FabryPerotImager(FabryPerotFilter(0.002, 1, 0.95, band), IdealPointImage())
+        instrument = FabryPerotOptics(FabryPerotFilter(0.002, 1, 0.95, band), IdealPointImage())
     c = GenericCamera(base.entrance, instrument, base.fpa)
 
     # The required moving partition exceeds the numerical budget for a lit scene.
@@ -1299,15 +1276,15 @@ def test_psi_does_not_require_a_step_when_its_path_cannot_affect_the_signal(case
     t = schedule().select(slice(1, 2))
     band = SpectralCurve(f64([450, 550]), f64([1, 1]))
     c = _psi_camera(camera(), band, (250e-9,))
-    branch, _ = _psi_branch(c)
+    optics, _ = _psi_channel_optics(c)
     if case == "opaque-entrance":
         c = replace(c, entrance=replace(c.entrance, transmission=0))
     elif case == "unmodulated":
-        branch = replace(branch, visibility=0)
+        optics = replace(optics, visibility=0)
     else:
         transmission = 0 if case == "opaque" else SpectralCurve(band.wavelength_nm, f64([0, 0]))
-        branch = replace(branch, transmission=transmission)
-    channel = replace(c.instrument.channels[0], instrument=branch)
+        optics = replace(optics, transmission=transmission)
+    channel = replace(c.instrument.channels[0], instrument=optics)
     covered = replace(c, instrument=replace(c.instrument, channels=(channel,)))
     c = _psi_with_steps(covered, validity=TimeInterval(EPOCH, 2, 4))
     ray = f64([[-0.004 / c.entrance.focal_length_m, 0, 1]])
@@ -1339,7 +1316,7 @@ def test_psi_retained_read_uses_its_physical_optics_and_prefix_after_reschedulin
 
     base = camera()
     filter_ = OpticalFilter(SpectralCurve(f64([499.99, 500.01]), f64([1, 1])))
-    reference = replace(base, instrument=FixedFilterImager(filter_, base.instrument.optical_psf))
+    reference = replace(base, instrument=FixedFilterOptics(filter_, base.instrument.optical_psf))
     c = _psi_camera(base, filter_.transmission, (0, 250e-9))
     t = schedule().select(np.array([1, 4], dtype=np.int64))
     flat = LinearField()
@@ -1367,7 +1344,7 @@ def test_psi_retained_read_uses_its_physical_optics_and_prefix_after_reschedulin
 
 PSI_STATE = (StateParameter("continuum", 1), StateParameter("spectral slope", 0.5))
 PSI_TRUTH = f64([1.25, 0.35])
-PSI_READOUT = ReadoutLaw(2, 17, 10, 0, 1e9, adc_max_dn_override=10_000_000)
+PSI_READOUT = ReadoutLaw(2, 17, 10, 0, 1e9)
 
 
 class FixedPose(Pose):
@@ -1460,7 +1437,7 @@ def _psi_covariance(y, sensitivity):
 def test_psi_simulated_l0_and_decoded_dn_fit_on_reordered_native_rows(psi_setup):
     t, c, sensitivity = psi_setup
     oracle_jac = _psi_reference_jacobian(200)
-    _, steps = _psi_branch(c)
+    _, steps = _psi_channel_optics(c)
     nominal_opd = f64([steps.at(t.epoch, s) for s in t.accumulation_bounds_s[:, 0]])
     spectra = ReadSpectralMetadata(t, signed_opd_m=nominal_opd)
     oracle_y = oracle_jac @ PSI_TRUTH
@@ -1478,12 +1455,10 @@ def test_psi_simulated_l0_and_decoded_dn_fit_on_reordered_native_rows(psi_setup)
     cal = RadiometricCalibration(model.sensitivity, 2, 17, 10, error_model)
     simulated = simulate_reads(
         t,
-        c,
+        with_readout(c, PSI_READOUT, 10_000_000),
         FixedPose(),
         PsiField(*PSI_TRUTH),
-        PSI_READOUT,
         np.random.default_rng(42),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     assert simulated.received.all() and not simulated.flags.any()
@@ -1592,9 +1567,7 @@ def test_psi_integrates_each_step_inside_an_open_interval_and_flags_unknown_cove
     np.testing.assert_allclose(charge.electrons, sensitivity * expected, rtol=2e-8)
 
     grid = SpectralGrid(NM, f64([450, 550]))
-    acquisition = stepped.acquisition(
-        row, FixedPose(), optical_frame=FRAME, time_samples_per_exposure=1
-    )
+    acquisition = stepped.acquisition(row, FixedPose(), time_samples_per_exposure=1)
     density = f64([PSI_TRUTH[0] - PSI_TRUTH[1], PSI_TRUTH[0] + PSI_TRUTH[1]])
     seen = []
 
@@ -1626,7 +1599,7 @@ def _three_opd_psi(layout):
     fpa = FocalPlaneArray.single(Detector("psi", (1, 3), (1e-5, 1e-5), 1))
     band = SpectralCurve(f64([450, 550]), f64([1, 1]))
     reference = GenericCamera(
-        EntranceOptics(0.1, 2e-6, 1), FixedFilterImager(OpticalFilter(band), IdealPointImage()), fpa
+        EntranceOptics(0.1, 2e-6, 1), FixedFilterOptics(OpticalFilter(band), IdealPointImage()), fpa
     )
     if layout == "stepped":
         paths_nm = (0, 200, 350)
@@ -1640,7 +1613,7 @@ def _three_opd_psi(layout):
         fractions = (0.25, 0.30, 0.20)
         channels = tuple(
             InterferometerChannel(
-                instrument=FabryPerotImager(
+                instrument=FabryPerotOptics(
                     FabryPerotFilter(x * 0.5e-9, 1, reflectivity, band), IdealPointImage()
                 ),
                 row_bounds=(0, 1),
@@ -1650,9 +1623,7 @@ def _three_opd_psi(layout):
             )
             for col, (x, fraction) in enumerate(zip(paths_nm, fractions, strict=True))
         )
-        c = GenericCamera(
-            reference.entrance, PartiallySampledInterferometer(channels=channels), fpa
-        )
+        c = GenericCamera(reference.entrance, MultiChannelOptics(channels=channels), fpa)
         pixels = [(0, 0), (0, 1), (0, 2)]
         bounds = f64([[1, 2]] * 3)
         scale = 4 * reflectivity / (1 - reflectivity) ** 2
@@ -1713,12 +1684,10 @@ def test_three_opds_on_the_same_field_fit_on_native_reads(layout):
     model = response(t, c, sensitivity, pose=FixedPose())
     raw = simulate_reads(
         t,
-        c,
+        with_readout(c, PSI_READOUT, 10_000_000),
         FixedPose(),
         PsiField(*PSI_TRUTH),
-        PSI_READOUT,
         cast(Any, NoiselessDraws()),
-        optical_frame=FRAME,
         time_samples_per_exposure=1,
     )
     assert raw.received.all() and not raw.flags.any()

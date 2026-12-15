@@ -6,10 +6,11 @@ Orsia is a Python framework for optical Earth observation. Use Orsia to build a 
 
 ## Build an operational processing pipeline
 
-**Instrument.** A read is a measurement of one detector pixel at a specific time. The instrument records the raw pixel value as a digital number (DN). For both recorded and simulated reads, the [fixed-filter frame mode](libs/orsia-instrument/README.md#produce-level-1b-frames) calibrates and geolocates each exposure and forms a Level 1B image for each scheduled band. If you have Level 1 radiance images, start at the next step.
+**Instrument.** A read is a measurement of one detector pixel at a specific time. The instrument records the raw pixel value as a digital number (DN). For both recorded and simulated reads, [process the acquisition](libs/orsia-instrument/README.md#process-an-acquisition) to obtain corrected samples at Level 1A and radiances at Level 1B. Each instrument determines which samples to register, combine or reconstruct. If you have Level 1 radiance images, start at the next step.
 
 **Observations.** Select measurements at the scale your model uses:
 
+- For an instrument product, [select Level 1B components](libs/orsia-observations/README.md#select-level-1b-components) with their effective response and joint errors.
 - If the model predicts radiance for each detector read, [select calibrated reads directly](libs/orsia-observations/README.md#band-placement-resampling-and-selection).
 - If the model predicts radiance on a ground grid, start with the instrument’s Level 1B bands or imported radiance images. [Align the bands](libs/orsia-observations/README.md#band-placement-resampling-and-selection) on the grid so that corresponding pixels represent the same ground area. You can then combine repeated observations and select pixels for retrieval.
 

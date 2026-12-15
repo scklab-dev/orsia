@@ -7,7 +7,7 @@ from orsia_foundations.curves import SpectralCurve
 
 from ..filters.mosaic import FilterMosaic
 from ..filters.optical_filter import OpticalFilter
-from .filter_based_imager import (
+from .filter_based import (
     FilterBasedImager,
     pointwise_filter_fraction,
     prepare_optical_filter,
@@ -22,11 +22,11 @@ if TYPE_CHECKING:
     from orsia_foundations.precision import Float, FloatArray
 
     from ..components import EntranceOptics, FocalPlaneArray
-    from .filter_based_imager import RegisteredFootprint
+    from .filter_based import RegisteredFootprint
 
 
 @dataclass(frozen=True, slots=True)
-class FixedFilterImager(FilterBasedImager[OpticalFilter | FilterMosaic]):
+class FixedFilterOptics(FilterBasedImager[OpticalFilter | FilterMosaic]):
     """Use one OpticalFilter for the detector or one per block in a FilterMosaic.
 
     The receiving pixel selects the mounted filter. A callable transmission can depend on

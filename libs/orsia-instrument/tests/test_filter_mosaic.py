@@ -15,7 +15,7 @@ from orsia_instrument import (
     Detector,
     EntranceOptics,
     FilterMosaic,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GaussianPSF,
     GenericCamera,
@@ -83,7 +83,7 @@ def test_mosaic_requires_positive_integer_block_dimensions(pixels_per_block_rc, 
 def test_camera_requires_the_block_grid_to_cover_the_detector_exactly(pixels_per_block_rc):
     filt = OpticalFilter(1.0)
     mosaic = FilterMosaic([[filt, filt]], pixels_per_block_rc=pixels_per_block_rc)
-    imager = FixedFilterImager(mosaic, IdealPointImage())
+    imager = FixedFilterOptics(mosaic, IdealPointImage())
     with pytest.raises(ValueError, match="mosaic detector_shape_rc must match the FPA shape_rc"):
         GenericCamera(ENTRANCE, imager, FocalPlaneArray.single(FPA))
 
@@ -92,7 +92,7 @@ def test_spectral_calibration_preserves_shared_filters_and_block_assignments():
     shared = flat_filter(450, 560, 0.7)
     opaque = OpticalFilter(0.0)
     mosaic = FilterMosaic([[shared, opaque, shared, opaque]], pixels_per_block_rc=(1, 1))
-    imager = FixedFilterImager(mosaic, IdealPointImage())
+    imager = FixedFilterOptics(mosaic, IdealPointImage())
 
     _, prepared, knots = imager.spectral_calibration(ENTRANCE, working_dtype=np.float32)
 
@@ -112,8 +112,8 @@ def test_spectral_calibration_preserves_shared_filters_and_block_assignments():
 def test_one_block_covering_the_detector_matches_a_uniform_filter():
     filt = flat_filter(450, 560, 0.7)
     psf = GaussianPSF((0.0006, 0.001), 4.0)
-    fixed = FixedFilterImager(filt, psf)
-    mosaic = FixedFilterImager(FilterMosaic([[filt]], pixels_per_block_rc=(1, 4)), psf)
+    fixed = FixedFilterOptics(filt, psf)
+    mosaic = FixedFilterOptics(FilterMosaic([[filt]], pixels_per_block_rc=(1, 4)), psf)
     rays = np.array([[-0.001, 0, 0.2], [0.0005, 0, 0.2]], dtype=np.float64)
     rays /= np.linalg.norm(rays, axis=1, keepdims=True)
     samples = {
@@ -135,7 +135,7 @@ def test_blur_uses_the_filter_of_each_receiving_pixels_block():
     filters = FilterMosaic(
         [[flat_filter(450, 470, 0.4), flat_filter(620, 650, 0.8)]], pixels_per_block_rc=(1, 2)
     )
-    imager = FixedFilterImager(filters, GaussianPSF((0.001, 0.001), 4.0))
+    imager = FixedFilterOptics(filters, GaussianPSF((0.001, 0.001), 4.0))
     ray = np.array([[-0.001, 0, 0.2]], dtype=np.float64)
     ray /= np.linalg.norm(ray)
     response = optical_response(
@@ -166,7 +166,7 @@ def test_blur_uses_the_filter_of_each_receiving_pixels_block():
 def test_exposure_integrates_each_pixel_separately_using_its_blocks_band():
     bands = ((450.1, 470.1, 0.4), (620.2, 650.2, 0.8))
     filters = FilterMosaic([[flat_filter(*band) for band in bands]], pixels_per_block_rc=(1, 2))
-    imager = FixedFilterImager(filters, IdealPointImage())
+    imager = FixedFilterOptics(filters, IdealPointImage())
     camera = GenericCamera(ENTRANCE, imager, FocalPlaneArray.single(FPA))
     spectrum = ((np.array([400, 700], dtype=np.float64), np.ones((1, 2), dtype=np.float64)),)
     charge = nominal_charge(

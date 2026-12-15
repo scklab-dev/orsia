@@ -12,21 +12,21 @@ from orsia_instrument import (
     Detector,
     EntranceOptics,
     FabryPerotFilter,
-    FabryPerotImager,
+    FabryPerotOptics,
     FieldWindow,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GenericCamera,
     IdealPointImage,
     LinearVariableFilter,
-    LinearVariableFilterImager,
+    LinearVariableFilterOptics,
     OpticalFilter,
-    SlitSpectrometer,
+    SlitOptics,
     optical_response,
 )
-from orsia_instrument.instruments.spatial_heterodyne_spectrometer import (
+from orsia_instrument.optics.spatial_heterodyne import (
     SHSPortRegion,
-    SpatialHeterodyneSpectrometer,
+    SpatialHeterodyneOptics,
 )
 
 EPOCH = datetime(2025, 1, 1, tzinfo=UTC)
@@ -44,14 +44,14 @@ def instrument(request):
     psf = IdealPointImage()
     match request.param:
         case "fixed":
-            return FixedFilterImager(OpticalFilter(flat), psf)
+            return FixedFilterOptics(OpticalFilter(flat), psf)
         case "lvf":
             lvf = LinearVariableFilter(reference_transmission=flat, axis="x", gradient_nm_per_m=100)
-            return LinearVariableFilterImager(lvf, psf)
+            return LinearVariableFilterOptics(lvf, psf)
         case "fabry-perot":
-            return FabryPerotImager(FabryPerotFilter(4e-6, 1.25, 0.0, flat), psf)
+            return FabryPerotOptics(FabryPerotFilter(4e-6, 1.25, 0.0, flat), psf)
         case "slit":
-            return SlitSpectrometer(
+            return SlitOptics(
                 slit_x_bounds_m=(-0.00025, 0.00025),
                 slit_y_bounds_m=(-0.001, 0.001),
                 reference_detector_rc=(0, 0),
@@ -61,7 +61,7 @@ def instrument(request):
                 optical_psf=psf,
             )
         case "shs":
-            return SpatialHeterodyneSpectrometer(
+            return SpatialHeterodyneOptics(
                 2e6,
                 0.25,
                 1,

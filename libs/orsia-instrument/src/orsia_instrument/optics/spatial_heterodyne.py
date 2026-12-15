@@ -12,7 +12,7 @@ from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.precision import require_float_dtype
 
 from ..components import require_spectral_fraction, spectral_fraction
-from .optical_instrument import (
+from .model import (
     PixelOpticalSupport,
     covered_wavelengths,
     intersect_wavelength_intervals,
@@ -21,7 +21,7 @@ from .optical_instrument import (
     working_curve,
     working_spectral_fraction,
 )
-from .two_beam_interferometer import fringe_wavelength_partition
+from .two_beam import fringe_wavelength_partition
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from orsia_foundations.time import TimeInterval
 
     from ..components import Detector, DetectorPlacement, EntranceOptics, FocalPlaneArray
-    from .optical_instrument import FieldWindow
+    from .model import FieldWindow
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -76,7 +76,7 @@ class SHSPortRegion:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class SpatialHeterodyneSpectrometer:
+class SpatialHeterodyneOptics:
     """Model a paraxial SHS with complementary outputs on one detector.
 
     Uniform output illumination spreads one sky row's port flux across its full
@@ -289,7 +289,7 @@ class SpatialHeterodyneSpectrometer:
 
     def spectral_calibration(
         self, entrance: EntranceOptics, *, working_dtype: FloatDType[Float]
-    ) -> tuple[EntranceOptics, SpatialHeterodyneSpectrometer, tuple[FloatArray[Float], ...]]:
+    ) -> tuple[EntranceOptics, SpatialHeterodyneOptics, tuple[FloatArray[Float], ...]]:
         """Prepare transmission tables at the integrator's wavelength precision.
 
         Returns:

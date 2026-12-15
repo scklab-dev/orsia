@@ -13,7 +13,7 @@ from orsia_foundations.grid import SpectralCoordinate, SpectralCoverage
 from orsia_instrument import (
     Detector,
     EntranceOptics,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GaussianPSF,
     GenericCamera,
@@ -32,7 +32,7 @@ FULL = SpectralCoverage(NM, ((400, 600),))
 FPA = Detector("detector", (1, 2), (1.2, 1.0), 0.74, active_size_xy_m=(0.8, 0.6))
 CAMERA = GenericCamera(
     EntranceOptics(0.9, 0.017, 1.0),
-    FixedFilterImager(OpticalFilter(0.65), IdealPointImage()),
+    FixedFilterOptics(OpticalFilter(0.65), IdealPointImage()),
     FocalPlaneArray.single(FPA, optical_axis_rc=(0.25, -0.5 / 1.2)),
 )
 REAR = np.array([[0.0, 0.0, -1.0]], dtype=np.float64)
@@ -40,7 +40,7 @@ WAVES = np.array([500.0], dtype=np.float64)
 TIMES = np.array([2.0], dtype=np.float64)
 
 
-def active_bounds(camera: GenericCamera[FixedFilterImager], pixel_rc: tuple[int, int]):
+def active_bounds(camera: GenericCamera[FixedFilterOptics], pixel_rc: tuple[int, int]):
     return camera.instrument.registered_footprint(camera.fpa.placement(), pixel_rc).bounds_m
 
 
@@ -213,7 +213,7 @@ def test_known_inactive_area_is_zero_even_with_an_unusable_transmission_callback
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_ideal_imager_does_not_fill_a_narrow_gap_or_double_count_a_shared_edge(dtype):
     fpa = Detector("two pixels", (1, 2), (1.0, 1.0), 1.0, active_size_xy_m=(1.0 - 2**-22, 1.0))
-    imager = FixedFilterImager(OpticalFilter(1.0), IdealPointImage())
+    imager = FixedFilterOptics(OpticalFilter(1.0), IdealPointImage())
     camera = GenericCamera(
         EntranceOptics(1, 1, 1), imager, FocalPlaneArray.single(fpa, optical_axis_rc=(0.0, -0.5))
     )
@@ -305,7 +305,7 @@ def test_centered_camera_places_the_principal_point_at_the_array_midpoint():
     fpa = replace(FPA, shape_rc=(3, 4))
     camera = GenericCamera(
         CAMERA.entrance,
-        FixedFilterImager(CAMERA.instrument.filter, CAMERA.instrument.optical_psf),
+        FixedFilterOptics(CAMERA.instrument.filter, CAMERA.instrument.optical_psf),
         FocalPlaneArray.single(fpa),
     )
     np.testing.assert_array_equal(camera.fpa.placement().optical_axis_rc, (1.0, 1.5))

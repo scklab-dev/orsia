@@ -24,8 +24,8 @@ from orsia_foundations.time import TimeInterval
 
 from .camera import detector_projection, optical_response
 from .components import FocalPlaneArray, PixelAddress
-from .instruments.filter_based_imager import FilterBasedImager
-from .instruments.optical_instrument import (
+from .optics.filter_based import FilterBasedImager
+from .optics.model import (
     OpticalCoverageError,
     OpticalOutputPorts,
     SpectralCalibration,
@@ -57,12 +57,12 @@ if TYPE_CHECKING:
         UInt8Vector,
     )
     from orsia_foundations.grid import SpectralGrid
-    from orsia_foundations.pose import OpticalFrame, PoseTrack
+    from orsia_foundations.pose import PoseTrack
     from orsia_foundations.precision import Float, FloatArray
     from orsia_foundations.radiometry import PupilRadiance, TabulatedRadianceSpectrum
 
     from .camera import GenericCamera
-    from .instruments.optical_instrument import FieldWindow, OpticalInstrument, PixelOpticalSupport
+    from .optics.model import FieldWindow, OpticalInstrument, PixelOpticalSupport
     from .scheduling import ReadSchedule
 
 __all__ = ()
@@ -309,7 +309,6 @@ class NativeOptics:
             self.pose,
             centre.directions_i[0],
             time,
-            optical_frame=self.pose.optical_frame,
             epoch=self.timing.epoch,
         )
 
@@ -461,7 +460,6 @@ def prepare_native_optics(
     timing: ReadSchedule,
     camera: GenericCamera[OpticalInstrument],
     pose: PoseTrack,
-    optical_frame: OpticalFrame,
     time_samples_per_exposure: int,
     max_ray_slope_step: float | None = None,
 ) -> NativeOptics:
@@ -470,10 +468,10 @@ def prepare_native_optics(
     Returns:
         Camera, read increments and temporal integration rule in the aligned frame.
     Raises:
-        ValueError: The frames, epoch, pixel addresses or time sample count are invalid.
+        ValueError: The terrestrial frame, epoch, pixel addresses or time sample count are invalid.
     """
-    if pose.optical_frame is not optical_frame or pose.earth_frame != "ITRF":
-        raise ValueError("camera and pose must share the optical frame and use ITRF")
+    if pose.earth_frame != "ITRF":
+        raise ValueError("the camera pose must use ITRF")
     if timing.epoch != pose.validity.epoch:
         raise ValueError("schedule and pose must share a UTC epoch")
     if isinstance(time_samples_per_exposure, (bool, np.bool_)):

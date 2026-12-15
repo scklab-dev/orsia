@@ -120,6 +120,12 @@ Import `OpticalDirections` and `DetectorCoordinates` from `orsia_foundations.det
 
 `orsia_foundations.timebase.OpticalWindows` stores effective half-open windows and optional transmission per read. An empty slot has equal endpoints and cannot transmit light. `TemporalSupports` stores ordered light intervals by position, without transmission. An empty slice with an epoch means there is no opening; an empty slice without an epoch means the support is unknown.
 
+## Optical axes and pupil pose
+
+Orsia uses right-handed optical coordinates `(x, y, z)`. The positive z axis points towards the scene along the optical axis. In the ideal focal plane, x increases with column and y increases with row. The camera mount and attitude determine where these axes point on Earth.
+
+For elapsed SI seconds `t_s` from the UTC epoch, `orsia_foundations.pose.PoseTrack.at(t_s)` returns the pupil origin in metres `(3,)` and a proper optical-to-ITRF rotation `(3, 3)`, both in `float64`. The rotation columns give the three optical axes in ITRF. For multiple cameras, supply the track for each camera's mount.
+
 ## Measurement boundaries
 
 `orsia_foundations.image.PixelAddress` identifies a detector, row, column and optional port. `PixelAddresses` stores the addresses in read order and allows repeated visits to a pixel. `orsia_foundations.indexing.checked_positions` validates distinct zero-based positions without sorting them. `orsia_foundations.measurement.MeasurementResponse` describes an output space and its domain before any field evaluation; the last output axis varies fastest when flattened.

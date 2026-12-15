@@ -10,7 +10,6 @@ from orsia_foundations.grid import SpectralCoordinate
 from orsia_foundations.image import PixelAddress, PixelAddresses
 from orsia_foundations.indexing import checked_positions
 from orsia_foundations.measurement import MeasurementSpace
-from orsia_foundations.pose import OpticalFrame
 from orsia_foundations.radiometry import (
     PupilRay,
     RadianceSegment,
@@ -108,8 +107,6 @@ def test_scalar_pixel_and_measurement_space_validate_labels_and_axes():
         MeasurementSpace(("row", "col"), (2,), "transmission", "1")
     with pytest.raises(ValueError, match="nonempty"):
         MeasurementSpace(("read",), (1,), "transmission", "")
-    with pytest.raises(ValueError, match="three oriented"):
-        OpticalFrame(("x", "", "z"))
 
 
 def test_windows_snapshot_and_allow_adjacent_or_empty_half_open_slots():
@@ -227,34 +224,32 @@ def test_invalid_radiance_segment(points, density):
 
 
 def test_pupil_ray_checks_frame_time_and_retains_float64_vectors():
-    frame = OpticalFrame(("x", "y", "z"))
     origin = np.zeros(3, dtype=np.float64)
     direction = np.array([0, 0, 1], dtype=np.float64)
 
     class StaticPose:
         validity = TimeInterval(EPOCH, 0, 1)
-        optical_frame = frame
         earth_frame = "ITRF"
 
         def at(self, t_s):
             return origin, np.eye(3, dtype=np.float64)
 
     pose = cast(Any, StaticPose())
-    ray = pupil_ray(pose, direction, 0, optical_frame=frame, epoch=EPOCH)
+    ray = pupil_ray(pose, direction, 0, epoch=EPOCH)
     origin[:] = 5
     np.testing.assert_array_equal(ray.origin_m, [0, 0, 0])
     np.testing.assert_array_equal(ray.unit_direction, direction)
     assert not ray.origin_m.flags.writeable and not ray.unit_direction.flags.writeable
-    with pytest.raises(ValueError, match="frame"):
-        pupil_ray(pose, direction, 0, optical_frame=OpticalFrame(frame.axes), epoch=EPOCH)
+    pose.earth_frame = "GCRS"
+    with pytest.raises(ValueError, match="ITRF"):
+        pupil_ray(pose, direction, 0, epoch=EPOCH)
+    pose.earth_frame = "ITRF"
     with pytest.raises(ValueError, match="epoch"):
-        pupil_ray(pose, direction, 0, optical_frame=frame, epoch=EPOCH + timedelta(days=1))
+        pupil_ray(pose, direction, 0, epoch=EPOCH + timedelta(days=1))
     with pytest.raises(ValueError, match="interval"):
-        pupil_ray(pose, direction, np.inf, optical_frame=frame, epoch=EPOCH)
+        pupil_ray(pose, direction, np.inf, epoch=EPOCH)
     with pytest.raises(ValueError, match="float64"):
-        pupil_ray(
-            pose, cast(Any, direction.astype(np.float32)), 0, optical_frame=frame, epoch=EPOCH
-        )
+        pupil_ray(pose, cast(Any, direction.astype(np.float32)), 0, epoch=EPOCH)
     with pytest.raises(ValueError, match="float64"):
         PupilRay(np.array([0.0, np.inf, 0.0], dtype=np.float64), direction, "ITRF")
     with pytest.raises(ValueError, match="unit"):

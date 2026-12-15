@@ -15,11 +15,11 @@ from orsia_instrument import (
     GenericCamera,
     InterferometerChannel,
     InterferometerOutputPort,
-    PartiallySampledInterferometer,
+    MultiChannelOptics,
     SteppedOPD,
-    TwoBeamInterferometer,
+    TwoBeamOptics,
 )
-from orsia_instrument.instruments.optical_instrument import OpticalCoverageError
+from orsia_instrument.optics.model import OpticalCoverageError
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 VALIDITY = TimeInterval(EPOCH, 0, 3)
@@ -28,7 +28,7 @@ ENTRANCE = EntranceOptics(0.1, 0.04, 1)
 FPA = FocalPlaneArray.single(Detector("psi", (1, 1), (0.001, 0.001), 1))
 PLUS = InterferometerOutputPort(row_bounds=(0, 1), column_bounds=(0, 1), optical_axis_rc=(0, 0))
 STEPPED = InterferometerChannel(
-    instrument=TwoBeamInterferometer(opd_m=STEPS, plus_port=PLUS),
+    instrument=TwoBeamOptics(opd_m=STEPS, plus_port=PLUS),
     row_bounds=(0, 1),
     column_bounds=(0, 1),
     pupil_fraction=1,
@@ -36,7 +36,7 @@ STEPPED = InterferometerChannel(
 
 
 def test_pointwise_path_uses_query_time_and_new_state_at_switch():
-    model = PartiallySampledInterferometer(channels=(STEPPED,))
+    model = MultiChannelOptics(channels=(STEPPED,))
     times = np.array([3, 1, 0, 2, 1, 0.9], dtype=np.float64)
     rays = np.broadcast_to(np.array([0, 0, 1], dtype=np.float64), (times.size, 3))
 
@@ -63,7 +63,7 @@ def test_pointwise_path_uses_query_time_and_new_state_at_switch():
 
 
 def test_support_uses_only_interior_time_knots_and_path_specific_spectral_knots():
-    model = PartiallySampledInterferometer(channels=(STEPPED,))
+    model = MultiChannelOptics(channels=(STEPPED,))
     support = model.optical_support(
         ENTRANCE,
         FPA.placement(),
@@ -94,19 +94,17 @@ def test_path_law_rejects_ambiguous_or_unusable_calibration():
 def test_channel_regions_and_entrance_flux_must_be_unambiguous():
     half = replace(STEPPED, pupil_fraction=0.5)
     with pytest.raises(ValueError, match="total pupil fraction"):
-        PartiallySampledInterferometer(channels=(STEPPED, half))
+        MultiChannelOptics(channels=(STEPPED, half))
     with pytest.raises(ValueError, match="must not overlap"):
-        PartiallySampledInterferometer(channels=(half, half))
+        MultiChannelOptics(channels=(half, half))
     outside = replace(half, column_bounds=(1, 2))
     with pytest.raises(ValueError, match="outside the detector"):
-        GenericCamera(ENTRANCE, PartiallySampledInterferometer(channels=(half, outside)), FPA)
+        GenericCamera(ENTRANCE, MultiChannelOptics(channels=(half, outside)), FPA)
 
 
 def test_gap_is_dark_and_has_no_port_or_support():
     fpa = FocalPlaneArray.single(Detector("psi", (1, 2), (0.001, 0.001), 1))
-    model = GenericCamera(
-        ENTRANCE, PartiallySampledInterferometer(channels=(STEPPED,)), fpa
-    ).instrument
+    model = GenericCamera(ENTRANCE, MultiChannelOptics(channels=(STEPPED,)), fpa).instrument
     assert model.port_at((0, 0)) == "+"
     assert model.port_at((0, 1)) is None
     support = model.optical_support(
@@ -118,7 +116,7 @@ def test_gap_is_dark_and_has_no_port_or_support():
         fpa.placement(),
         (0, 1),
         np.array([[0, 0, 1]], dtype=np.float64),
-        np.array([4], dtype=np.float64),  # Outside the installed branch's characterization.
+        np.array([4], dtype=np.float64),  # Outside the installed channel's characterization.
         np.array([500], dtype=np.float64),
         epoch=EPOCH,
         working_dtype=np.float64,
@@ -135,11 +133,11 @@ def test_spectral_preparation_keeps_the_shared_objective_and_complementary_port_
     entrance = replace(ENTRANCE, transmission=constant_band(460, 540, 0.8))
     fpa = FocalPlaneArray.single(Detector("psi", (1, 2), (0.001, 0.001), 1))
     minus = replace(PLUS, column_bounds=(1, 2), optical_axis_rc=(0, 1))
-    branch = TwoBeamInterferometer(
+    optics = TwoBeamOptics(
         opd_m=STEPS, plus_port=PLUS, minus_port=minus, transmission=constant_band(450, 550, 0.5)
     )
-    channel = replace(STEPPED, instrument=branch, column_bounds=(0, 2))
-    model = PartiallySampledInterferometer(channels=(channel,))
+    channel = replace(STEPPED, instrument=optics, column_bounds=(0, 2))
+    model = MultiChannelOptics(channels=(channel,))
     compiled_entrance, compiled, knots = model.spectral_calibration(
         entrance, working_dtype=np.float32
     )

@@ -7,8 +7,8 @@ import numpy as np
 
 from ..filters.linear_variable import LinearVariableFilter
 from ..psf import GaussianPSF, OpticalPSF
-from .filter_based_imager import FilterBasedImager
-from .optical_instrument import (
+from .filter_based import FilterBasedImager
+from .model import (
     PixelOpticalSupport,
     intersect_wavelength_intervals,
     partition_axis,
@@ -23,12 +23,12 @@ if TYPE_CHECKING:
     from orsia_foundations.precision import Float, FloatArray, FloatDType
 
     from ..components import EntranceOptics, FocalPlaneArray
-    from .filter_based_imager import RegisteredFootprint
-    from .optical_instrument import FieldWindow, SpectralKnots
+    from .filter_based import RegisteredFootprint
+    from .model import FieldWindow, SpectralKnots
 
 
 @dataclass(frozen=True, slots=True)
-class LinearVariableFilterImager(FilterBasedImager[LinearVariableFilter]):
+class LinearVariableFilterOptics(FilterBasedImager[LinearVariableFilter]):
     """Integrate the shifted filter profile over each illuminated active rectangle.
 
     A nonzero gradient requires IdealPointImage or GaussianPSF. A zero gradient uses

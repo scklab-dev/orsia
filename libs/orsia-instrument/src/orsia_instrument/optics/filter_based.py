@@ -15,7 +15,7 @@ from ..components import require_spectral_fraction, spectral_fraction
 from ..filters.optical_filter import optical_filter_knots
 from ..projection import forward_slopes, slopes_to_focal_plane
 from ..psf import GaussianPSF, IdealPointImage, OpticalPSF, gaussian_pixel_fraction
-from .optical_instrument import (
+from .model import (
     FieldWindow,
     PixelOpticalSupport,
     covered_wavelengths,

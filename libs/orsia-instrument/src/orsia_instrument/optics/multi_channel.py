@@ -12,7 +12,7 @@ from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.precision import require_float_dtype
 
 from ..components import FocalPlaneArray
-from .optical_instrument import (
+from .model import (
     OpticalOutputPorts,
     PixelOpticalSupport,
     SpectralCalibration,
@@ -28,21 +28,21 @@ if TYPE_CHECKING:
     from orsia_foundations.time import TimeInterval
 
     from ..components import DetectorPlacement, EntranceOptics
-    from .optical_instrument import OpticalInstrument
+    from .model import OpticalInstrument
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class InterferometerChannel:
-    """One optical branch with a calibrated image region and share of the entrance flux.
+    """One optical channel with a calibrated image region and share of the entrance flux.
 
     Attributes:
-        instrument: Passive optical model for this branch. It receives the common entrance
+        instrument: Passive optical model for this channel. It receives the common entrance
             prescription, the channel's detector placement and the unchanged native pixel indices.
-            A branch may have several internal outputs that share the same input flux.
+            A channel may have several internal outputs that share the same input flux.
         row_bounds: Native row interval, inclusive start and exclusive stop.
         column_bounds: Native column interval, inclusive start and exclusive stop.
         pupil_fraction: Wavelength-, field- and time-independent fraction of the incoming
-            flux allocated to this branch, in (0, 1].
+            flux allocated to this channel, in (0, 1].
         optical_axis_rc: Optional continuous native (row, column) image of the common optical
             axis. This overrides the detector placement for models that use it. Models with
             their own port geometry keep that geometry.
@@ -90,7 +90,7 @@ class InterferometerChannel:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class PartiallySampledInterferometer:
+class MultiChannelOptics:
     """Compose interferometric channels on one detector.
 
     One channel can change modulation over time. Multiple channels can form simultaneous
@@ -111,25 +111,25 @@ class PartiallySampledInterferometer:
     def __post_init__(self) -> None:
         channels = tuple(self.channels)
         if not channels or fsum(c.pupil_fraction for c in channels) > 1:
-            raise ValueError("PSI requires channels with a total pupil fraction at most one")
+            raise ValueError("require channels with a total pupil fraction at most one")
         for a, b in combinations(channels, 2):
             if _overlap(a.row_bounds, b.row_bounds) and _overlap(a.column_bounds, b.column_bounds):
-                raise ValueError("PSI channel regions must not overlap")
+                raise ValueError("channel regions must not overlap")
         object.__setattr__(self, "channels", channels)
 
     def validate_attachment(self, entrance: EntranceOptics, fpa: FocalPlaneArray) -> None:
-        """Validate the single detector, the channel regions and each branch attachment.
+        """Validate the single detector, the regions and each channel attachment.
 
         Raises:
-            ValueError: The layout or a branch's optical attachment is invalid.
+            ValueError: The layout or a channel's optical attachment is invalid.
         """
         if len(fpa.placements) != 1:
-            raise ValueError("PSI requires exactly one detector")
+            raise ValueError("multi-channel optics require exactly one detector")
         placement = fpa.placement()
         rows, cols = placement.detector.shape_rc
         for channel in self.channels:
             if channel.row_bounds[1] > rows or channel.column_bounds[1] > cols:
-                raise ValueError("PSI channel region is outside the detector")
+                raise ValueError("channel region is outside the detector")
             mounted = (
                 fpa
                 if channel.optical_axis_rc is None
@@ -141,7 +141,7 @@ class PartiallySampledInterferometer:
         """Look up the optical output at a native (row, column) pixel.
 
         Returns:
-            The branch's output label, or None when the pixel has no labelled port.
+            The channel's output label, or None when the pixel has no labelled port.
         """
         channel = self._channel_at(pixel_rc)
         if channel is not None and isinstance(channel.instrument, OpticalOutputPorts):
@@ -163,12 +163,12 @@ class PartiallySampledInterferometer:
         """Return absolute photon fractions before QE, with inputs as in OpticalInstrument.
 
         Returns:
-            Fresh float64 (N, K) fractions from the routed branch scaled by its pupil fraction.
+            Fresh float64 (N, K) fractions from the routed channel scaled by its pupil fraction.
             Unassigned pixels give zero.
 
         Raises:
             ValueError: The pixel, coordinates, or working dtype are invalid.
-            Exceptions from the branch optical model propagate.
+            Exceptions from the channel's optical model propagate.
         """
         pixel_rc = placement.detector.validate_pixel(pixel_rc)
         channel = self._channel_at(pixel_rc)
@@ -198,12 +198,12 @@ class PartiallySampledInterferometer:
         exposure: TimeInterval,
         working_dtype: FloatDType[Float],
     ) -> PixelOpticalSupport:
-        """Return the routed branch's optical support for the requested exposure.
+        """Return the routed channel's optical support for the requested exposure.
 
-        Inputs follow OpticalInstrument. Exceptions from the branch optical model propagate.
+        Inputs follow OpticalInstrument. Exceptions from the channel's optical model propagate.
 
         Returns:
-            The branch's angular and spectral support with its integration knots, or empty
+            The channel's angular and spectral support with its integration knots, or empty
             support for an unassigned pixel.
         """
         pixel_rc = placement.detector.validate_pixel(pixel_rc)
@@ -221,13 +221,13 @@ class PartiallySampledInterferometer:
     def spectral_calibration(
         self, entrance: EntranceOptics, *, working_dtype: FloatDType[Float]
     ) -> tuple[EntranceOptics, Self, tuple[FloatArray[Float], ...]]:
-        """Prepare the common objective and each branch's optical tables without mutation.
+        """Prepare the common objective and each channel's optical tables without mutation.
 
         Returns:
             The prepared entrance and instrument, and vacuum-nm knot arrays excluding QE.
 
         Raises:
-            ValueError: The tables cannot be represented, or a branch requires incompatible
+            ValueError: The tables cannot be represented, or a channel requires incompatible
                 changes to the common entrance optics.
         """
         dtype = np.dtype(working_dtype)
@@ -242,12 +242,12 @@ class PartiallySampledInterferometer:
         for channel in self.channels:
             model = channel.instrument
             if isinstance(model, SpectralCalibration):
-                common, model, branch_knots = model.spectral_calibration(
+                common, model, channel_knots = model.spectral_calibration(
                     entrance, working_dtype=dtype
                 )
                 if common != entrance:
-                    raise ValueError("PSI branches must share the prepared entrance optics")
-                knots.extend(branch_knots)
+                    raise ValueError("channels must share the prepared entrance optics")
+                knots.extend(channel_knots)
                 if model is not channel.instrument:
                     channel = replace(channel, instrument=model)
             channels.append(channel)

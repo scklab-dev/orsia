@@ -11,7 +11,7 @@ from orsia_instrument import (
     Detector,
     DetectorPlacement,
     EntranceOptics,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GenericCamera,
     IdealPointImage,
@@ -33,13 +33,9 @@ def _camera():
         (13, 35),
         (0.001, 0.001),
         0.25,
-        full_well_electrons=1e15,
-        dark_current_electrons_per_s=1e10,
     )
     right_qe = SpectralCurve(WAVES, np.array([0.5, 0.5], dtype=np.float64))
-    right = replace(
-        left, detector_id="right", quantum_efficiency=right_qe, dark_current_electrons_per_s=4e10
-    )
+    right = replace(left, detector_id="right", quantum_efficiency=right_qe)
     fpa = FocalPlaneArray(
         (
             DetectorPlacement(left, (-0.060, -0.012), adc_max_dn=2**16 - 1),
@@ -48,7 +44,7 @@ def _camera():
     )
     return GenericCamera(
         EntranceOptics(1.0, 0.01, 1.0),
-        FixedFilterImager(OpticalFilter(1.0), IdealPointImage()),
+        FixedFilterOptics(OpticalFilter(1.0), IdealPointImage()),
         fpa,
     )
 

@@ -18,7 +18,7 @@ _MAX_PARTITION_KNOTS = 100_000
 class FabryPerotFilter:
     """Describe a fixed, lossless etalon with a separate order-sorting transmission.
 
-    Mount in FabryPerotImager. The etalon normal is parallel to the optical axis.
+    Mount in FabryPerotOptics. The etalon normal is parallel to the optical axis.
     The incident angle in vacuum is the nominal field angle of a collimated ray.
     Each ray has one Airy factor, independent of where its PSF lands on the FPA.
 

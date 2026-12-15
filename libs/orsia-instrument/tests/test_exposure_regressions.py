@@ -23,16 +23,16 @@ from orsia_instrument import (
     Detector,
     EntranceOptics,
     FabryPerotFilter,
-    FabryPerotImager,
-    FixedFilterImager,
+    FabryPerotOptics,
+    FixedFilterOptics,
     FocalPlaneArray,
     GaussianPSF,
     GenericCamera,
     IdealPointImage,
     LinearVariableFilter,
-    LinearVariableFilterImager,
+    LinearVariableFilterOptics,
     OpticalFilter,
-    SlitSpectrometer,
+    SlitOptics,
     gaussian_transmission,
 )
 from orsia_instrument.acquisition import SpectralTimeline
@@ -67,7 +67,7 @@ def strip(x, half_height=5e-6):
 @pytest.mark.parametrize("sign", [1, -1])
 def test_slit_at_a_narrow_objective_band_near_a_slit_edge(sign):
     lo, hi = 1002.499, 1002.5
-    slit = SlitSpectrometer(
+    slit = SlitOptics(
         slit_x_bounds_m=(-20e-6, 20e-6),
         slit_y_bounds_m=(-5e-6, 5e-6),
         reference_detector_rc=(0, 0),
@@ -107,7 +107,7 @@ def test_slit_resolves_narrow_detector_qe_in_angular_quadrature(mode, qe_kind):
         qe_area = half_width
     gaussian = qe_kind == "interior-peak-gaussian"
     pixel_width, slit_height = 1e-8, 1e-5
-    slit = SlitSpectrometer(
+    slit = SlitOptics(
         slit_x_bounds_m=(-20e-6, 20e-6),
         slit_y_bounds_m=(-slit_height / 2, slit_height / 2),
         reference_detector_rc=(0, 0),
@@ -121,9 +121,7 @@ def test_slit_resolves_narrow_detector_qe_in_angular_quadrature(mode, qe_kind):
     camera = GenericCamera(entrance, slit, FocalPlaneArray.single(detector))
     timing = uniform_plan(detector, epoch=EPOCH, first_start_s=0, duration_s=1).resolve()
     pose = _StaticPose(TimeInterval(EPOCH, 0, 1))
-    acquisition = camera.acquisition(
-        timing, pose, optical_frame=pose.optical_frame, time_samples_per_exposure=1
-    )
+    acquisition = camera.acquisition(timing, pose, time_samples_per_exposure=1)
     waves = np.array([700, 1300], dtype=np.float64)
     density = np.ones(2, dtype=np.float64)
     coordinate = SpectralCoordinate.WAVELENGTH_NM
@@ -153,7 +151,7 @@ def test_lvf_only_transmits_in_a_narrow_strip_of_the_pixel():
     lvf = LinearVariableFilter(
         reference_transmission=unit_curve(500, 501), axis="x", gradient_nm_per_m=1e6
     )
-    imager = LinearVariableFilterImager(lvf, IdealPointImage())
+    imager = LinearVariableFilterOptics(lvf, IdealPointImage())
     camera = GenericCamera(
         replace(ENTRANCE, transmission=unit_curve(lo, hi)), imager, FocalPlaneArray.single(FPA)
     )
@@ -163,7 +161,7 @@ def test_lvf_only_transmits_in_a_narrow_strip_of_the_pixel():
 
 def test_gaussian_passband_with_only_two_source_knots():
     centre, lo, hi = 1373.0, 1369.0, 1377.0
-    imager = FixedFilterImager(
+    imager = FixedFilterOptics(
         OpticalFilter(gaussian_transmission(centre_nm=centre, fwhm_nm=1)), IdealPointImage()
     )
     moment = centre * sqrt(pi / (4 * log(2)))  # Negligible tails beyond the spectrum.
@@ -178,7 +176,7 @@ def test_gaussian_passband_with_only_two_source_knots():
 
 
 def test_slit_gaussian_retains_the_correct_wavelength_integrated_mass():
-    slit = SlitSpectrometer(
+    slit = SlitOptics(
         slit_x_bounds_m=(-5e-6, 5e-6),
         slit_y_bounds_m=(-5e-6, 5e-6),
         reference_detector_rc=(0, 0),
@@ -207,7 +205,7 @@ def test_etalon_requires_radiance_on_its_finite_qe_intersection():
         reflectivity=0.95,
         order_sorting_transmission=unit_curve(400, 2500),
     )
-    imager = FabryPerotImager(etalon, IdealPointImage())
+    imager = FabryPerotOptics(etalon, IdealPointImage())
     camera = GenericCamera(
         ENTRANCE,
         imager,
@@ -234,7 +232,7 @@ def test_lvf_resolves_narrow_shifted_band_in_native_precision():
         gradient_nm_per_m=1,
         reference_position_m=-(20 + 2**-16),
     )
-    imager = LinearVariableFilterImager(lvf, IdealPointImage())
+    imager = LinearVariableFilterOptics(lvf, IdealPointImage())
     camera = GenericCamera(ENTRANCE, imager, FocalPlaneArray.single(fpa))
     etendue_m = quad(lambda x: strip(x, pitch / 2), -pitch / 2, pitch / 2)[0]
     expected = ELECTRONS * etendue_m * (520 + 2**-15) * 2**-15

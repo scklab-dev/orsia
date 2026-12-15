@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 from orsia_foundations.detector_mapping import DetectorCoordinates, OpticalDirections
-from orsia_foundations.pose import OpticalFrame
 from orsia_foundations.time import TimeInterval
 from orsia_geometry.earth.terrain import ElevationGrid, TerrainSurface
 from orsia_geometry.geolocation.detector import ground_to_detector
@@ -49,9 +48,7 @@ def pose() -> OpticalPoseModel:
         pos = np.column_stack((np.full_like(times, _A + _H), np.zeros_like(times), _V * times))
         return pos, _orientation(times)
 
-    return OpticalPoseModel(
-        TimeInterval(EPOCH, 0, 3), pose_at, optical_frame=OpticalFrame(("x", "y", "z"))
-    )
+    return OpticalPoseModel(TimeInterval(EPOCH, 0, 3), pose_at)
 
 
 def _orientation(times):

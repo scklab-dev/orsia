@@ -15,7 +15,7 @@ from orsia_foundations.time import TimeInterval
 from orsia_geometry.geolocation.paths import LocalSceneFrame, LocalTerrain
 from orsia_instrument import (
     Detector,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     IdealPointImage,
     OpticalFilter,
@@ -105,11 +105,9 @@ def test_two_instruments_one_scene():
 
     def acquire(interval):
         band = SpectralCurve(_f(interval), _f([1, 1]))
-        imager = FixedFilterImager(OpticalFilter(band), IdealPointImage())
+        imager = FixedFilterOptics(OpticalFilter(band), IdealPointImage())
         instrument = replace(camera, instrument=imager)
-        acquisition = instrument.acquisition(
-            timing, pose, optical_frame=pose.optical_frame, time_samples_per_exposure=1
-        )
+        acquisition = instrument.acquisition(timing, pose, time_samples_per_exposure=1)
         return acquisition.charge(scene, sampling="midpoint").electrons[0]
 
     # Flat radiance, equal widths and QE: photon counts scale with the mean wavelength.
@@ -123,12 +121,10 @@ def test_native_absorption_survives_integration_and_addition(sampling):
     detector = Detector("D", (1, 1), (12e-6, 12e-6), 0.9)
     camera = finite_band_camera(FocalPlaneArray.single(detector))
     band = SpectralCurve(_f([450, 550]), _f([1, 1]))
-    camera = replace(camera, instrument=FixedFilterImager(OpticalFilter(band), IdealPointImage()))
+    camera = replace(camera, instrument=FixedFilterOptics(OpticalFilter(band), IdealPointImage()))
     timing = uniform_plan(detector, epoch=_VALID.epoch, first_start_s=0, duration_s=1).resolve()
     pose = _StaticPose(_VALID)
-    acquisition = camera.acquisition(
-        timing, pose, optical_frame=pose.optical_frame, time_samples_per_exposure=1
-    )
+    acquisition = camera.acquisition(timing, pose, time_samples_per_exposure=1)
 
     def signal(field):
         charge = acquisition.charge(field, sampling=sampling)

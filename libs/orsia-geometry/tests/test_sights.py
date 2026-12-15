@@ -10,7 +10,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from orsia_foundations.arrays import FloatDenseMatrix
 from orsia_foundations.image import PixelAddress, PixelAddresses
-from orsia_foundations.pose import EarthFrame, OpticalFrame, Rotation3, Vector3
+from orsia_foundations.pose import EarthFrame, Rotation3, Vector3
 from orsia_foundations.time import TimeInterval
 from orsia_foundations.timebase import OpticalWindows
 from orsia_geometry.footprints import PixelFootprintStatus, compare_footprints
@@ -25,7 +25,6 @@ from orsia_geometry.sights import (
 from orsia_geometry.terrain import GroundHitStatus, Wgs84Terrain
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
-FRAME = OpticalFrame(("sample", "line", "look"))
 RULE = FootprintDiscretization(0.003, 0.25, 0.1)
 
 
@@ -52,7 +51,6 @@ def rectangle(left, right, bottom=-0.001, top=0.001):
 
 
 class Pose:
-    optical_frame = FRAME
     earth_frame: EarthFrame = "ITRF"
     validity = TimeInterval(EPOCH, 0, 3)
 
@@ -62,7 +60,6 @@ class Pose:
 
 @dataclass(frozen=True)
 class Viewing:
-    optical_frame = FRAME
     shift: float = 0
 
     def center_los(self, pixel: PixelAddress, t_s: float) -> Vector3 | None:
@@ -85,7 +82,7 @@ class Viewing:
         return (ring,)
 
 
-def test_centres_and_optical_frame_identity():
+def test_centres_and_pose_epoch():
     loc = locate_centers(
         pixels(4), f64([0, 1, 2, 4]), Viewing(), Pose(), Wgs84Terrain("ellipsoid"), epoch_utc=EPOCH
     )
@@ -104,7 +101,7 @@ def test_centres_and_optical_frame_identity():
     supplied = replace(loc, xyz=f64([[0.5, 0.3, np.nan], [np.nan] * 3, [np.nan] * 3, [np.nan] * 3]))
     assert_allclose(supplied.wgs84_xy()[0], [0.5, 0.3])
     assert not supplied.xyz.flags.writeable
-    with pytest.raises(ValueError, match="same optical frame and UTC epoch"):
+    with pytest.raises(ValueError, match="same UTC epoch"):
         locate_centers(
             pixels(4),
             f64([0, 1, 2, 3]),
@@ -224,19 +221,14 @@ def test_exposure_union_can_fill_a_hole_with_an_island_and_later_patches():
 
 def test_view_contract_errors_and_explicit_missing_sight():
     rays = f64([[0, 0, 1], [np.nan] * 3])
-    index = np.array([0, -1], dtype=np.intp)
-    sight = LinesOfSight(rays, (FRAME,), index)
+    sight = LinesOfSight(rays)
     assert sight.at(1) is None
     known = sight.at(0)
-    assert (
-        known is not None
-        and known.optical_frame is FRAME
-        and not known.unit_direction.flags.writeable
-    )
+    assert known is not None and not known.unit_direction.flags.writeable
     with pytest.raises(IndexError):
         sight.at(-1)
-    with pytest.raises(ValueError, match="explicit unknown"):
-        replace(sight, frame_index=np.array([0, 1], dtype=np.intp))
+    with pytest.raises(ValueError, match="unit vectors"):
+        replace(sight, unit_directions=f64([[0, np.nan, 1]]))
     with pytest.raises(ValueError, match="unit vectors"):
         replace(sight, unit_directions=rays * 2)
     with pytest.raises(ValueError, match="ground x/y units"):

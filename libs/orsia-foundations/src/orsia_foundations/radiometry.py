@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from .arrays import FloatVector
-    from .pose import EarthFrame, OpticalFrame, PoseTrack, Vector3
+    from .pose import EarthFrame, PoseTrack, Vector3
 
 
 class RadianceStatus(IntEnum):
@@ -209,7 +209,6 @@ def pupil_ray(
     direction_i: Vector3,
     t_s: float,
     *,
-    optical_frame: OpticalFrame,
     epoch: datetime,
 ) -> PupilRay:
     """Transform a unit optical direction to a pupil ray at the declared epoch.
@@ -217,11 +216,11 @@ def pupil_ray(
     Returns:
         The pupil origin and direction in ITRF at `t_s` elapsed SI seconds.
     Raises:
-        ValueError: The frames or epochs disagree, the direction is invalid, or the time is
-            outside the closed pose interval.
+        ValueError: The pose is outside ITRF, the epochs disagree, the direction is
+            invalid, or the time is outside the closed pose interval.
     """
-    if optical_frame is not pose.optical_frame or pose.earth_frame != "ITRF":
-        raise ValueError("the ray and pose must use the same optical frame and ITRF")
+    if pose.earth_frame != "ITRF":
+        raise ValueError("the pose must use ITRF")
     if epoch != pose.validity.epoch:
         raise ValueError("the ray and pose must use the same UTC epoch")
     if not pose.validity.contains_time(t_s):

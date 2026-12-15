@@ -14,13 +14,13 @@ from orsia_foundations.time import TimeInterval
 from orsia_instrument import (
     Detector,
     EntranceOptics,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GaussianPSF,
     GenericCamera,
     IdealPointImage,
     LinearVariableFilter,
-    LinearVariableFilterImager,
+    LinearVariableFilterOptics,
     OpticalFilter,
     OpticalPSF,
     PixelAddress,
@@ -69,9 +69,9 @@ def support(imager, entrance=ENTRANCE):
 def test_zero_gradient_matches_uniform_filter_and_working_calibration():
     fpa = replace(FPA, shape_rc=(1, 2))
     psf = GaussianPSF((0.0003, 0.0002), 2.0)
-    uniform = FixedFilterImager(OpticalFilter(REFERENCE), psf)
+    uniform = FixedFilterOptics(OpticalFilter(REFERENCE), psf)
     uniform_camera = GenericCamera(ENTRANCE, uniform, FocalPlaneArray.single(fpa))
-    lvf = LinearVariableFilterImager(replace(LVF, gradient_nm_per_m=0), psf)
+    lvf = LinearVariableFilterOptics(replace(LVF, gradient_nm_per_m=0), psf)
     lvf_camera = GenericCamera(ENTRANCE, lvf, FocalPlaneArray.single(fpa))
     rays = rays_through([(-0.001, 0), (-0.0005, 0), (0, 0), (0.001, 0.001)], np.float32)
     waves = np.array([510, 503, 498, 490, 500], dtype=np.float64)
@@ -88,7 +88,7 @@ def test_zero_gradient_matches_uniform_filter_and_working_calibration():
 
 def test_ideal_image_shifts_along_rows_with_negative_gradient_and_leaves_gaps_dark():
     lvf = replace(LVF, axis="y", gradient_nm_per_m=-2e4, reference_position_m=0.00025)
-    imager = LinearVariableFilterImager(lvf, IdealPointImage())
+    imager = LinearVariableFilterOptics(lvf, IdealPointImage())
     entrance = replace(ENTRANCE, transmission=curve([485, 515], [0.8, 0.8]))
     rays = rays_through([(0, 0.00025), (0.0001, -0.00025), (0, 0.00075)], np.float32)
     waves = np.array([510, 518, 500], dtype=np.float64)
@@ -115,7 +115,7 @@ def test_ideal_image_shifts_along_rows_with_negative_gradient_and_leaves_gaps_da
 def test_gaussian_lvf_matches_independent_spatial_integral_at_pixel_edge(axis, sign):
     lvf = replace(LVF, axis=axis, gradient_nm_per_m=sign * 2e4)
     psf = GaussianPSF((0.00025, 0.00025), 2.0)
-    imager = LinearVariableFilterImager(lvf, psf)
+    imager = LinearVariableFilterOptics(lvf, psf)
     camera = GenericCamera(ENTRANCE, imager, FocalPlaneArray.single(FPA))
     centres = np.array([0, 0.00045, 0.00075, -0.001], dtype=np.float64)
     rays = rays_through([(c, 0) if axis == "x" else (0, c) for c in centres])
@@ -159,7 +159,7 @@ def test_exposure_resolves_a_narrow_passband_over_the_full_pixel_gradient():
     lvf = replace(LVF, reference_transmission=narrow, reference_position_m=0.0003)
     camera = GenericCamera(
         ENTRANCE,
-        LinearVariableFilterImager(lvf, IdealPointImage()),
+        LinearVariableFilterOptics(lvf, IdealPointImage()),
         FocalPlaneArray.single(FPA),
     )
     spectrum = ((np.array([400, 800], dtype=np.float64), np.ones((1, 2), dtype=np.float64)),)
@@ -203,7 +203,7 @@ def test_mount_rejects_nonpositive_shifted_wavelengths():
     with pytest.raises(ValueError, match="shifted LVF knots"):
         GenericCamera(
             ENTRANCE,
-            LinearVariableFilterImager(lvf, IdealPointImage()),
+            LinearVariableFilterOptics(lvf, IdealPointImage()),
             FocalPlaneArray.single(FPA),
         )
 
@@ -214,6 +214,6 @@ def test_mount_rejects_a_rectangle_only_psf_for_nonuniform_lvf():
         lambda *_: np.float64(0.5),
         spectral_coverage=SpectralCoverage(SpectralCoordinate.WAVELENGTH_NM, ((490, 510),)),
     )
-    imager = LinearVariableFilterImager(LVF, psf)
+    imager = LinearVariableFilterOptics(LVF, psf)
     with pytest.raises(ValueError, match="IdealPointImage or GaussianPSF"):
         GenericCamera(ENTRANCE, imager, FocalPlaneArray.single(FPA))

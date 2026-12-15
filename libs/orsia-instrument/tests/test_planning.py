@@ -5,19 +5,18 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 
-from orsia_foundations.pose import OpticalFrame
 from orsia_foundations.time import TimeInterval
 from orsia_geometry.earth.ellipsoid import WGS84_SEMIMAJOR_AXIS_M
 from orsia_geometry.geolocation.pose import OpticalPoseModel
 from orsia_instrument import (
     Detector,
     EntranceOptics,
-    FixedFilterImager,
+    FixedFilterOptics,
     FocalPlaneArray,
     GenericCamera,
     IdealPointImage,
     OpticalFilter,
-    SlitSpectrometer,
+    SlitOptics,
 )
 from orsia_instrument.planning import plan_scan
 
@@ -25,7 +24,7 @@ EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 VALIDITY = TimeInterval(EPOCH, -0.5, 0.9)
 CAMERA = GenericCamera(
     EntranceOptics(0.5, 0.01, 1.0),
-    FixedFilterImager(OpticalFilter(1.0), IdealPointImage()),
+    FixedFilterOptics(OpticalFilter(1.0), IdealPointImage()),
     FocalPlaneArray.single(Detector("chip", (2, 2), (30e-6, 60e-6), 0.8)),
 )
 
@@ -43,7 +42,7 @@ def equatorial_track(speed_m_s=100.0, *, pointing_rate=0.0, acceleration=0.0):
         rotation = np.stack((north, east, np.cross(north, east)), axis=-1)
         return (WGS84_SEMIMAJOR_AXIS_M + 500_000.0) * radial, rotation
 
-    return OpticalPoseModel(VALIDITY, poses, optical_frame=OpticalFrame(("x", "y", "z")))
+    return OpticalPoseModel(VALIDITY, poses)
 
 
 def test_scan_uses_nadir_speed_for_period_and_gap_independently_of_pointing():
@@ -82,7 +81,7 @@ def test_scan_uses_selected_midpoint_and_default_continuous_integration():
 
 
 def test_scan_checks_slit_row_pitch_in_the_objective_focal_plane():
-    slit = SlitSpectrometer(
+    slit = SlitOptics(
         slit_x_bounds_m=(-1e-5, 1e-5),
         slit_y_bounds_m=(-1e-4, 1e-4),
         reference_detector_rc=(0.5, 0.5),

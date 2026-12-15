@@ -17,9 +17,9 @@ from orsia_foundations.indexing import checked_positions
 from .components import PixelAddress, require_spectral_fraction, spectral_fraction
 from .filters.mosaic import FilterMosaic
 from .filters.optical_filter import optical_filter_knots
-from .instruments.filter_based_imager import pointwise_filter_fraction
-from .instruments.fixed_filter_imager import FixedFilterImager
-from .instruments.linear_variable_filter_imager import LinearVariableFilterImager
+from .optics.filter_based import pointwise_filter_fraction
+from .optics.fixed_filter import FixedFilterOptics
+from .optics.linear_variable_filter import LinearVariableFilterOptics
 from .read_charge import cumulative_charge
 from .scheduling import _increment_starts
 
@@ -343,7 +343,7 @@ class ImagerThermalModel:
             For tabulated QE the QE curve defines the band. All curves use vacuum nm.
     """
 
-    camera: GenericCamera[FixedFilterImager | LinearVariableFilterImager]
+    camera: GenericCamera[FixedFilterOptics | LinearVariableFilterOptics]
     projected_solid_angle_sr: float | Callable[[PixelAddress], float]
     objective_emissivity: SpectralCurve[Float] | float
     shutter_emissivity: SpectralCurve[Float] | float
@@ -351,7 +351,7 @@ class ImagerThermalModel:
     detector_band_nm: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.camera.instrument, (FixedFilterImager, LinearVariableFilterImager)):
+        if not isinstance(self.camera.instrument, (FixedFilterOptics, LinearVariableFilterOptics)):
             raise ValueError("thermal imager requires a fixed or linear variable filter")
         require_spectral_fraction(self.objective_emissivity, "objective emissivity")
         require_spectral_fraction(self.shutter_emissivity, "shutter emissivity")
@@ -477,12 +477,12 @@ def _quadrature(
 
 
 def _filter_response(
-    instrument: FixedFilterImager | LinearVariableFilterImager,
+    instrument: FixedFilterOptics | LinearVariableFilterOptics,
     placement: DetectorPlacement,
     pixel: PixelAddress,
 ) -> tuple[tuple[FloatArray[Float], ...], Callable[[Float64Vector], Float64Vector]]:
     lo, hi = placement.active_bounds_m(pixel.rc)
-    if isinstance(instrument, LinearVariableFilterImager):
+    if isinstance(instrument, LinearVariableFilterOptics):
         lvf = instrument.filter
         axis = lvf.axis_index
         first, last = lvf.shifted_knots(np.array([lo[axis], hi[axis]], dtype=np.float64))
