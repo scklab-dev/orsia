@@ -5,8 +5,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from orsia_foundations.timebase import TemporalSupports
-
-from .placement import ReadPlacement
+from orsia_instrument.placement import ReadPlacement
 
 if TYPE_CHECKING:
     from datetime import datetime

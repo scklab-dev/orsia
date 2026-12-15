@@ -50,12 +50,19 @@ class FixedFilterImager(FilterBasedImager[OpticalFilter | FilterMosaic]):
         ):
             raise ValueError("filter mosaic detector_shape_rc must match the FPA shape_rc")
 
-    def _filter_at(self, pixel_rc: tuple[int, int]) -> OpticalFilter:
+    def filter_at(self, pixel_rc: tuple[int, int]) -> OpticalFilter:
+        """Identify the channel at native (row, column) `pixel_rc`.
+
+        Returns:
+            The mounted filter shared by all pixels in the block.
+        Raises:
+            ValueError: The pixel lies outside a mosaic.
+        """
         filter_ = self.filter
         return filter_.filter_at(pixel_rc) if isinstance(filter_, FilterMosaic) else filter_
 
     def _fixed_filter_curve(self, pixel_rc: tuple[int, int]) -> SpectralCurve[Float] | None:
-        value = self._filter_at(pixel_rc).transmission
+        value = self.filter_at(pixel_rc).transmission
         return value if isinstance(value, SpectralCurve) else None
 
     def _prepare_filter(
@@ -86,6 +93,6 @@ class FixedFilterImager(FilterBasedImager[OpticalFilter | FilterMosaic]):
         dtype: np.dtype[P],
     ) -> Iterable[P | FloatArray[P]]:
         yield pointwise_filter_fraction(
-            self._filter_at(pixel.pixel_rc), pixel, self._bounded_image_xy(pixel, xy), waves, dtype
+            self.filter_at(pixel.pixel_rc), pixel, self._bounded_image_xy(pixel, xy), waves, dtype
         )
         yield self._psf_fraction(pixel, epoch, xy, times, waves, dtype)

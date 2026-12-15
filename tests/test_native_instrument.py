@@ -56,11 +56,11 @@ from orsia_instrument.psf import IdealPointImage
 from orsia_instrument.readout import ReadoutLaw, simulate_reads
 from orsia_instrument.reads import DetectorReads, MeasurementStatus, ReadFlag, ReadSensitivity
 from orsia_instrument.scheduling import ReadSchedule
+from orsia_instrument.spectra import PhaseConventions, ReadSpectralMetadata
 from orsia_inverse.fit import FitSolution, fit_state
 from orsia_inverse.information import LocalInformation, local_information
 from orsia_inverse.model import StateParameter
 from orsia_observations.selection import MeasurementSelection, select_measurements
-from orsia_observations.spectra import PhaseConventions, ReadSpectralMetadata
 from orsia_scene.raster import raster_radiance
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)

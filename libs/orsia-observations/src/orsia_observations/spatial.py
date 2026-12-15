@@ -10,18 +10,22 @@ from scipy.sparse import csr_array, vstack
 from orsia_foundations.measurement import MeasurementSpace
 from orsia_geometry.sampling import CoverageInterpolator, LinearInterpolator
 from orsia_geometry.sampling import resample as sample_values
+from orsia_instrument.bands import BandImage
+from orsia_instrument.measure import (
+    ErrorAssumption,
+    ReadProjection,
+    compose_response,
+    project_errors,
+)
 from orsia_instrument.reads import MeasurementStatus
 
-from .bands import BandImage
-from .measure import ErrorAssumption, ReadProjection, compose_response, project_errors
 from .temporal_support import mapped_support
 
 if TYPE_CHECKING:
     from orsia_foundations.arrays import FloatDenseMatrix, MaskRC
     from orsia_geometry.footprints import AreaCoverage
     from orsia_geometry.sampling import InterpolationMethod
-
-    from .placement import ImagePlacement
+    from orsia_instrument.placement import ImagePlacement
 
 
 _STATUS = np.array(
@@ -123,8 +127,6 @@ def resample(
         if coverage.status_rc.shape != shape:
             raise ValueError("coverage must match the target placement shape")
     output_band = BandImage(
-        band.quantity,
-        band.unit,
         values,
         valid,
         flags,
@@ -134,6 +136,7 @@ def resample(
         response,
         errors,
         projection,
+        band_id=band.band_id,
     )
     return ResamplingResult(output_band, coverage)
 

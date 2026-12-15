@@ -9,10 +9,8 @@ from scipy.sparse import csr_array
 from orsia_foundations.measurement import MeasurementSpace
 from orsia_foundations.precision import require_float_dtype
 from orsia_geometry.sampling import row_bounds
-from orsia_instrument.reads import MeasurementStatus
-
-from .bands import BandImage
-from .measure import (
+from orsia_instrument.bands import BandImage
+from orsia_instrument.measure import (
     ErrorAssumption,
     MeasurementErrors,
     ReadProjection,
@@ -20,6 +18,8 @@ from .measure import (
     project_errors,
     stack_read_projections,
 )
+from orsia_instrument.reads import MeasurementStatus
+
 from .spatial import mapped_flags
 from .temporal_support import mapped_support
 
@@ -29,8 +29,7 @@ if TYPE_CHECKING:
     from orsia_foundations.arrays import FloatDenseMatrix, FloatVector, IndexVector, MaskRC
     from orsia_foundations.covariance import Covariance
     from orsia_foundations.indexing import Positions
-
-    from .placement import ImagePlacement
+    from orsia_instrument.placement import ImagePlacement
 
 
 type _Weight = float | FloatDenseMatrix
@@ -78,7 +77,7 @@ def coadd(
 ) -> BandImage:
     """Average already aligned bands with the supplied per-cell or scalar weights.
 
-    Each band must share the same placement instance, quantity and unit. The caller
+    Each band must share the same placement instance and band identifier. The caller
     establishes physical and temporal compatibility and supplies any cross-band error
     terms through `covariance_provider`, on the concatenated aligned value axis.
 
@@ -92,8 +91,8 @@ def coadd(
         raise ValueError("coaddition requires at least one band")
     first = inputs[0][0]
     bands = tuple(band for band, _ in inputs)
-    if any(b.placement is not first.placement or b.space != first.space for b in bands):
-        raise ValueError("coaddition requires the same placement, quantity and unit")
+    if any(b.placement is not first.placement or b.band_id != first.band_id for b in bands):
+        raise ValueError("coaddition requires the same placement and band identifier")
     shape = first.placement.shape_rc
     matrix = coadd_coefficients(
         first.placement,
@@ -123,8 +122,6 @@ def coadd(
     status[np.diff(partial_weights.indptr) > 0] = MeasurementStatus.INCOMPLETE_SUPPORT
     temporal = mapped_support(matrix, tuple((b.temporal_support, prod(shape)) for b in bands))
     return BandImage(
-        first.quantity,
-        first.unit,
         result.reshape(shape),
         present.reshape(shape),
         flags.reshape(shape),
@@ -134,6 +131,7 @@ def coadd(
         response,
         errors,
         _coadd_projection(bands, matrix),
+        band_id=first.band_id,
     )
 
 

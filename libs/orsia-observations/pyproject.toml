@@ -1,7 +1,7 @@
 [project]
 name = "orsia-observations"
 version = "0.1.0"
-description = "Place, remap, coadd, and select calibrated and imported measurements"
+description = "Remap, combine and select measurements from calibrated products"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 readme = "README.md"

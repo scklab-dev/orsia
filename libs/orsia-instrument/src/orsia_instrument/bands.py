@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from math import prod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 from scipy.sparse import csr_array
@@ -31,16 +31,17 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class BandImage:
-    """One quantity and unit on an explicit row/column placement.
+    """Equivalent spectral radiance in W m^-2 sr^-1 nm^-1 on an image placement.
 
     Values, admission, flags and codes are read-only C-order snapshots. Only `valid_rc`
     determines radiometric admission; incomplete support can carry a usable value.
     Optional support, response, errors and read projection use the same flattened
     position order. The projection retains native reads independently of response.
+    `band_id` identifies the mounted filter, or is absent for unlabelled imports.
     """
 
-    quantity: str
-    unit: str
+    quantity: ClassVar[str] = "radiance"
+    unit: ClassVar[str] = "W m^-2 sr^-1 nm^-1"
     values_rc: FloatDenseMatrix
     valid_rc: MaskRC
     flags_rc: np.ndarray[tuple[int, int], np.dtype[np.uint32]]
@@ -50,6 +51,7 @@ class BandImage:
     response: MeasurementResponse | None = None
     errors: MeasurementErrors | None = None
     read_projection: ReadProjection | None = None
+    band_id: str | None = None
 
     def __post_init__(self) -> None:
         space = self.space
@@ -105,8 +107,12 @@ class BandImage:
         )
 
 
-def assemble_band(
-    reads: CalibratedReads, placement: ImagePlacement, read_indices: IndexVector
+def _assemble_band(
+    reads: CalibratedReads,
+    placement: ImagePlacement,
+    read_indices: IndexVector,
+    *,
+    band_id: str | None = None,
 ) -> BandImage:
     """Place calibrated reads, including absent DN, without optical or spatial interpolation.
 
@@ -118,6 +124,8 @@ def assemble_band(
     Raises:
         ValueError: Indices repeat, lie outside the schedule, or do not fit the placement.
     """
+    if (reads.quantity, reads.unit) != (BandImage.quantity, BandImage.unit):
+        raise ValueError(f"band radiance requires {BandImage.unit}")
     native = ReadPlacement(reads.timing, read_indices)
     shape = placement.shape_rc
     size = prod(shape)
@@ -144,8 +152,6 @@ def assemble_band(
     source_errors = MeasurementErrors(input_space, reads.native_bias, reads.covariance_provider)
     errors = project_errors(source_errors, output, weight, output_positions=defined)
     return BandImage(
-        reads.quantity,
-        reads.unit,
         placed.reshape(shape),
         valid.reshape(shape),
         flags.reshape(shape),
@@ -155,6 +161,7 @@ def assemble_band(
         response,
         errors,
         projection,
+        band_id=band_id,
     )
 
 

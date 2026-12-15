@@ -37,10 +37,10 @@ from orsia_instrument import (
     regular_frames,
 )
 from orsia_instrument.acquisition import ExpectedCharge, SpectralTimeline
+from orsia_instrument.measure import MeasurementErrors, project_errors
+from orsia_instrument.placement import ImagePlacement
 from orsia_instrument.reads import ReadSensitivity
 from orsia_observations.coaddition import coadd_coefficients
-from orsia_observations.measure import MeasurementErrors, project_errors
-from orsia_observations.placement import ImagePlacement
 
 _EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 _FRAME = OpticalFrame(("right", "up", "forward"))

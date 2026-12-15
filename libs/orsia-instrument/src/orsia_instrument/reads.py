@@ -113,15 +113,16 @@ class ReadSensitivity:
         law: ScalarLaw,
         *,
         validity: TimeInterval,
-        quantity: str,
-        unit: str,
+        quantity: str = "radiance",
+        unit: str = "W m^-2 sr^-1 nm^-1",
         convention: str,
     ) -> ReadSensitivity:
         """Evaluate a constant or per-read law once, at open reads inside the interval.
 
         Returns:
             A sensitivity shared by calibration and prediction, with NaN for unknown or
-            unevaluated reads. The interval is tested at the read time.
+            unevaluated reads. The interval is tested at the read time. By default
+            the law gives electrons per unit spectral radiance in W m^-2 sr^-1 nm^-1.
         Raises:
             ValueError: Epochs differ or a supplied coefficient is nonfinite.
         """

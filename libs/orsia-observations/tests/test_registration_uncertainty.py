@@ -6,10 +6,10 @@ from scipy.sparse import block_diag, csr_array
 
 from orsia_foundations.covariance import Covariance
 from orsia_geometry.sampling import Bilinear, SamplingStatus, TargetToSourceMap
+from orsia_instrument.bands import BandImage
+from orsia_instrument.placement import ImagePlacement
 from orsia_instrument.reads import MeasurementStatus
-from orsia_observations.bands import BandImage
 from orsia_observations.coaddition import coadd, coadd_coefficients
-from orsia_observations.placement import ImagePlacement
 from orsia_observations.registration_uncertainty import ParameterBlock, propagate_coaddition
 from orsia_observations.spatial import resample
 
@@ -20,8 +20,6 @@ def _f64(values):
 
 def _band(values):
     return BandImage(
-        "radiance",
-        "unit",
         values,
         np.ones_like(values, dtype=np.bool_),
         np.zeros_like(values, dtype=np.uint32),
@@ -131,6 +129,25 @@ def test_first_order_model_rejects_misaligned_inputs():
         )
     with pytest.raises(ValueError, match="output order"):
         propagate_coaddition(w, parameter_blocks=(ParameterBlock(1, _f64([[0], [1]])),))
+
+
+def test_native_radiometric_errors_without_registration_parameters():
+    # One selected cell combines two reads, the second is three times as sensitive.
+    weights = _f64([[0.25, 0.75]])
+    native = Covariance.from_matrix(_f64([[4, 1], [1, 8]]))
+    result = propagate_coaddition(weights, native_covariance=native, signed_bias=_f64([2, -2]))
+    assert result.radiometric is not None and result.joint is None
+    np.testing.assert_array_equal(result.radiometric.to_dense(max_bytes=8), [[5.125]])
+    np.testing.assert_array_equal(result.signed_bias, [-1])
+
+
+def test_map_uncertainty_requires_matching_parameter_axes():
+    with pytest.raises(ValueError, match="covariance"):
+        ParameterBlock(2, None, Covariance.from_matrix(_f64([[1]])))
+    with pytest.raises(ValueError, match="columns"):
+        ParameterBlock(2, _f64([[1]]))
+    with pytest.raises(ValueError, match="finite"):
+        ParameterBlock(2, _f64([[1, np.nan]]))
 
 
 def test_rejected_mapping_has_no_fallback_in_coadd():

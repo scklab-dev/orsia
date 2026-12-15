@@ -31,7 +31,7 @@ def reads():
     return CalibratedReads(
         t,
         "radiance",
-        "unit",
+        "W m^-2 sr^-1 nm^-1",
         np.array([3, np.nan, -1, 0, np.nan], dtype=np.float64),
         np.array([True, False, True, True, False]),
         np.zeros(n, dtype=np.uint32),
@@ -49,7 +49,7 @@ def reads():
             t,
             TimeInterval(t.epoch, 0, n),
             "radiance",
-            "unit",
+            "W m^-2 sr^-1 nm^-1",
             "test normalization",
             np.ones(n, dtype=np.float64),
         ),

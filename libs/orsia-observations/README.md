@@ -1,111 +1,24 @@
 # Orsia Observations
 
-`orsia_observations` turns [calibrated detector reads](../orsia-instrument/README.md#process-detector-measurements) into band images or a vector of measurements for a [retrieval](../orsia-inverse/README.md). You can also start with Level 1 images. When you combine reads, the retrieval needs a prediction for the same combination. Orsia can track which reads contributed, how much each contributed and when the detector collected the light.
-
-You can use the same processing to **evaluate a proposed instrument**. Plan a scan, check which ground areas all bands cover and calculate how the processing affects sensitivity and uncertainty before you collect any data.
-
-## From acquisition to usable measurements
-
-| Step | What you can do with `orsia_observations` |
-| --- | --- |
-| 1. [Plan a scan](#plan-a-scan) | For a filter imager or slit spectrometer, `plan_scan` calculates the frame period and exposure duration from the trajectory and requested ground spacing. It checks the across-track spacing against the optics. |
-| 2. [Build a band image](#build-a-band-image) | Place calibrated reads in rows and columns with `assemble_band`. Use `place_centers` and `place_regions` to put their ground centres and footprints in the same order. |
-| 3. [Combine acquisitions](#combine-acquisitions) | Use `coadd` to calculate a weighted mean of the valid observations at each cell of a shared grid. |
-| 4. [Select measurements](#select-measurements) | Use `select_measurements` to extract valid reads or image pixels in the order the retrieval expects. Inspect which positions it excluded and why. |
-
-**You can work with [spectral channels or interferometer ports](#spectrometry-and-interferometry) without building an image.** If the model predicts individual reads, go straight to step 4. If you already have aligned images, start at step 3 for repeated exposures or step 4 for a single image.
-
-![Select calibrated reads directly or select pixels from band images. You can assemble the images from reads or import Level 1 images. Both paths preserve the requested order of valid measurements.](diagrams/measurement-paths.svg)
+`orsia_observations` aligns and combines calibrated products and selects measurements for [retrieval](../orsia-inverse/README.md). For fixed-filter cameras, [Instrument](../orsia-instrument/README.md#produce-level-1b-frames) produces the Level 1B bands, including the mapping to the original reads. The same analysis operations accept imported radiance images.
 
 ## Band placement, resampling, and selection
 
-**Example: two acquisitions of the same ground area.** A detector observes three ground cells twice in the same band. The retrieval needs one radiance per cell in the order `[1, 2, 0]`. We will build one image per exposure, combine the two images and keep the valid cells in the requested order.
+If the model predicts native measurements, [select reads](#select-measurements) from `l1b.native`. For image analysis, start with `l1b.bands[band_id]`. [Change grids](#change-grids) before combining measurements of the same band if the exposures cover different ground areas.
 
-### Build a band image
+![Instrument assembles calibrated reads into bands. Observations selects native reads or pixels from these bands or imported images.](diagrams/measurement-paths.svg)
 
-**Step 2.** Each exposure covers the same three cells. The schedule lists them from right to left, but the image columns run from left to right. The `CalibratedReads` object `reads` contains these six entries in schedule order, with radiances in W m⁻² sr⁻¹ nm⁻¹:
+### Import aligned radiances
 
-| Schedule position | 0 | 1 | 2 | 3 | 4 | 5 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exposure | First | First | First | Second | Second | Second |
-| Ground cell | 2 | 1 | 0 | 2 | 1 | 0 |
-| Radiance | Missing | 10 | 10 | Missing | Missing | 14 |
-
-For each output cell, give [`assemble_band`](src/orsia_observations/bands.py) the position of its read in the schedule. For cell 0, those positions are **2 and 5**. Put them first in the two index arrays. Keep positions 0 and 3 for cell 2 even though both reads are missing.
-
-<details>
-<summary>Run the example: create the six calibrated reads in Python</summary>
-
-In the [source environment](../../DEVELOPMENT.md#environment), run this setup and then the code for steps 2, 3 and 4 in the same session. The two exposures span seconds 0 to 1 and 2 to 3 from the same UTC epoch. In this example, `NaN` marks a missing read.
-
-```python
-from datetime import UTC, datetime
-
-import numpy as np
-from orsia_foundations.image import PixelAddresses
-from orsia_foundations.timebase import OpticalWindows
-from orsia_instrument.reads import CalibratedReads, MeasurementStatus
-from orsia_instrument.scheduling import ReadSchedule
-
-pixels = PixelAddresses(
-    rc=np.array([[0, 2], [0, 1], [0, 0]] * 2, dtype=np.intp),
-    detectors=("detector",),
-    detector_index=np.zeros(6, dtype=np.intp),
-    ports=(),
-    port_index=np.full(6, -1, dtype=np.intp),
-)
-bounds = np.array([[0, 1]] * 3 + [[2, 3]] * 3, dtype=np.float64)
-timing = ReadSchedule(
-    epoch=datetime(2026, 1, 1, tzinfo=UTC),
-    read_ids=np.arange(100, 106, dtype=np.int64),
-    pixels=pixels,
-    accumulation_bounds_s=bounds,
-    windows=OpticalWindows(bounds[:, None, :]),
-)
-values = np.array([np.nan, 10, 10, np.nan, np.nan, 14], dtype=np.float64)
-valid = np.isfinite(values)
-status = np.where(valid, MeasurementStatus.VALID, MeasurementStatus.MISSING_READ)
-reads = CalibratedReads(
-    timing=timing,
-    quantity="radiance",
-    unit="W m^-2 sr^-1 nm^-1",
-    values=values,
-    valid=valid,
-    flags=np.zeros(6, dtype=np.uint32),
-    status=status.astype(np.uint8),
-)
-```
-
-</details>
-
-```python
-from orsia_observations.bands import assemble_band
-from orsia_observations.placement import ImagePlacement
-
-placement = ImagePlacement((1, 3))  # One row, three columns
-first = assemble_band(reads, placement, np.array([2, 1, 0], dtype=np.intp))
-second = assemble_band(reads, placement, np.array([5, 4, 3], dtype=np.intp))
-
-print(first.values_rc)   # [[10. 10. nan]]
-print(second.values_rc)  # [[14. nan nan]]
-```
-
-`assemble_band` copies the values without interpolation. List zero-based schedule positions across each row before advancing to the next row (C order). Each read can appear at most once per image. A missing read retains its `MISSING_READ` status. Use `-1` when no read corresponds to a cell. That cell has status `UNPLACED`.
-
-If you have ground centres or footprints, apply the same ordering to the geometry. For the second image, `place_centers` and `place_regions` also need the indices `[5, 4, 3]` and the schedule `reads.timing`. If you selected or reordered the geometry records, supply their original read positions. A horizontal centre can remain usable when the altitude is unknown. Geometry status and radiometric validity are independent.
-
-<details>
-<summary>Alternative input: start with two aligned Level 1 images</summary>
-
-Run this block instead of step 2 and its setup, then continue with step 3. Include the grid in `ImagePlacement` when you know it. Use `valid_rc` to decide which values to include and `status_rc` and `flags_rc` to inspect quality. A cell with `INCOMPLETE_SUPPORT` can still have a usable radiance.
+Convert external values to spectral radiance in W m⁻² sr⁻¹ nm⁻¹ at import. Include the grid in `ImagePlacement` when known. Use `valid_rc` for admission and `status_rc` and `flags_rc` for quality. A cell with `INCOMPLETE_SUPPORT` can still have a usable radiance.
 
 These imported images contain values and quality information only. In this example, `NaN` marks a missing read. The two images share one `ImagePlacement` because their cells already correspond.
 
 ```python
 import numpy as np
 from orsia_instrument.reads import MeasurementStatus
-from orsia_observations.bands import BandImage
-from orsia_observations.placement import ImagePlacement
+from orsia_instrument.bands import BandImage
+from orsia_instrument.placement import ImagePlacement
 
 placement = ImagePlacement((1, 3))
 
@@ -115,8 +28,6 @@ def exposure(samples):
     valid = np.isfinite(values)
     status = np.where(valid, MeasurementStatus.VALID, MeasurementStatus.MISSING_READ)
     return BandImage(
-        quantity="radiance",
-        unit="W m^-2 sr^-1 nm^-1",
         values_rc=values,
         valid_rc=valid,
         flags_rc=np.zeros(values.shape, dtype=np.uint32),
@@ -129,11 +40,9 @@ first = exposure([10, 10, np.nan])
 second = exposure([14, np.nan, np.nan])
 ```
 
-</details>
-
 ### Combine acquisitions
 
-**Step 3.** In the two images from [step 2](#build-a-band-image), each column covers the same ground in both exposures. Give `first` a weight of 1 and `second` a weight of 3. At cell 0, both values are valid, so the combined radiance is **13**: `(1 × 10 + 3 × 14) / (1 + 3)`.
+In the two [imported images](#import-aligned-radiances), each column covers the same ground in both exposures. Give `first` a weight of 1 and `second` a weight of 3. At cell 0, both values are valid, so the combined radiance is **13**: `(1 × 10 + 3 × 14) / (1 + 3)`.
 
 ```python
 from orsia_observations.coaddition import coadd
@@ -155,11 +64,11 @@ Apply the same weights to the model predictions `p₁` and `p₂` for the two ex
 
 [Compare with a four-cell example using equal weights](coaddition.svg)
 
-Before combining acquisitions, check that they are physically and temporally compatible. Two arrays of the same shape can cover different ground areas. If the grids differ, [resample the images](#change-grids) onto a shared grid first. All inputs to `coadd` must share the same `ImagePlacement` instance, quantity and unit. Supply finite, nonnegative weights per image or per cell. Only valid values with positive weight contribute. To retain the link to the original reads, supply a read projection for every contributing image.
+Before combining acquisitions, check that they are physically and temporally compatible. Two arrays of the same shape can cover different ground areas. If the grids differ, [resample the images](#change-grids) onto a shared grid first. All inputs to `coadd` must share the same `ImagePlacement` instance and `band_id`. For unlabelled imports, verify band compatibility before combining them. Supply finite, nonnegative weights per image or per cell. Only valid values with positive weight contribute. The output retains the link to the original reads when every contributing image has a read projection.
 
 ### Select measurements
 
-**Step 4.** The retrieval requests cells `[1, 2, 0]` from the [combined image](#combine-acquisitions). [`select_measurements`](src/orsia_observations/selection.py) takes **10** from cell 1, skips invalid cell 2 and takes **13** from cell 0. The measurement vector is `y = [10, 13]`.
+The retrieval requests cells `[1, 2, 0]` from the [combined image](#combine-acquisitions). [`select_measurements`](src/orsia_observations/selection.py) takes **10** from cell 1, skips invalid cell 2 and takes **13** from cell 0. The measurement vector is `y = [10, 13]`.
 
 ```python
 from orsia_instrument.reads import MeasurementStatus
@@ -178,7 +87,7 @@ for code in selected.excluded_status:
 
 Use `selected.positions` to match each element of `y` to its prediction. Compare `y[0]` with the first exposure's prediction at cell 1 and `y[1]` with the weighted mean at cell 0.
 
-For a `BandImage`, positions count cells from zero in C order. To select individual reads directly, pass `CalibratedReads` instead. For example, `select_measurements(reads, [5, 2])` returns the two radiances for cell 0 in reverse exposure order, `y = [14, 10]`. Omit `positions` to request all values. Repeated or out-of-range positions raise `ValueError`.
+For a `BandImage`, positions count cells from zero in C order. To select individual reads directly, pass `CalibratedReads` instead. Omit `positions` to request all values. Repeated or out-of-range positions raise `ValueError`.
 
 `MeasurementSelection` uses the order of `y` for the available response, signed bias and both axes of the covariance. A missing response or covariance does not exclude a valid value. Inspect `excluded_positions` and `excluded_status` for gaps. If nothing remains, `SelectionRejection.reason` distinguishes `empty_request` from `no_valid_value`.
 
@@ -202,15 +111,15 @@ All three interpolators supply fixed linear coefficients. `resample` uses them t
 
 To model cell 0 from individual detector reads, you need to know which reads contributed to each image. When you start from calibrated reads, Orsia can preserve this information through placement, fixed linear resampling and coaddition. For imported images, supply the read projection, exposure intervals and response explicitly if you need them.
 
-**Reads and weights.** `BandImage.read_projection` maps the original reads to image cells. `MeasurementSelection.read_projection` keeps the rows for the selected measurements in `y` order. In this example, `y[0]` comes entirely from schedule position 1. For `y[1]`, positions 2 and 5 carry weights of ¼ and ¾. Direct selection gives each retained read a weight of 1.
+**Reads and weights.** `BandImage.read_projection` maps the original reads to image cells. `MeasurementSelection.read_projection` keeps the rows for the selected measurements in `y` order. For Level 1B images with the same admission as the example, `y[0]` comes entirely from the first exposure. For `y[1]`, the two exposures carry weights of ¼ and ¾. Direct selection gives each retained read a weight of 1.
 
-**Exposure intervals.** `assemble_band` links a cell to its scheduled exposure windows. [Temporal support](src/orsia_observations/temporal_support.py) records the union of the contributing windows in `BandImage.temporal_support`. Overlapping or touching intervals merge. Two exposures separated by a gap remain two intervals, even when they produce one value. Combining intervals for a cell requires a common UTC epoch. If any contributor lacks timing information, the cell's exposure intervals are unknown.
+**Exposure intervals.** The frame mode links a cell to its scheduled exposure windows. [Temporal support](src/orsia_observations/temporal_support.py) records the union of the contributing windows in `BandImage.temporal_support`. Overlapping or touching intervals merge. Two exposures separated by a gap remain two intervals, even when they produce one value. Combining intervals for a cell requires a common UTC epoch. If any contributor lacks timing information, the cell's exposure intervals are unknown.
 
 Read the rows in `y` order. At cell 0, the second exposure carries three times the weight of the first, even though the two windows have the same duration in this illustration.
 
 ![Cell 1 gives the first value, 10, from the first exposure alone. Cell 0 gives the second value, 13, with weights of one quarter and three quarters. The gap between exposures remains outside both intervals.](diagrams/weights-and-time.svg)
 
-**Predictions.** When the input responses are available, [`compose_response`](src/orsia_observations/measure.py) applies the processing coefficients to the predicted values. Call `selected.response.predict(field)` with the radiance field at the entrance pupil if `selected.response` is available. Check the returned status for each prediction before comparing it with `selected.y`. At cell 0, both predictions must be available. At cell 1, only the first matters.
+**Predictions.** When the input responses are available, [`compose_response`](../orsia-instrument/src/orsia_instrument/measure.py) applies the processing coefficients to the predicted values. Call `selected.response.predict(field)` with the radiance field at the entrance pupil if `selected.response` is available. Check the returned status for each prediction before comparing it with `selected.y`. At cell 0, both predictions must be available. At cell 1, only the first matters.
 
 ## Local uncertainty on explicit axes
 
@@ -218,7 +127,7 @@ At cell 1 in the example, the variance is that of the first exposure alone. At c
 
 ### Propagate read errors and sensitivities
 
-For fixed geometry, weights and validity masks, [`ReadProjection.weights`](src/orsia_observations/measure.py) gives the matrix `W` that maps calibrated reads to the output. It is a read-only `float64` matrix in compressed sparse row (CSR) format. Each row represents one image cell in C order or one element of `y`. For an image, check `valid_rc` before interpreting a row. An empty row can mean that the cell has no value.
+For fixed geometry, weights and validity masks, [`ReadProjection.weights`](../orsia-instrument/src/orsia_instrument/measure.py) gives the matrix `W` that maps calibrated reads to the output. It is a read-only `float64` matrix in compressed sparse row (CSR) format. Each row represents one image cell in C order or one element of `y`. For an image, check `valid_rc` before interpreting a row. An empty row can mean that the cell has no value.
 
 The columns follow the complete schedules of `ReadProjection.sources` in sequence. Each source retains its read IDs in `timing.read_ids` and any calibration sensitivity. Arrange the read errors and derivatives in this column order:
 
@@ -240,22 +149,9 @@ Use `jacobian=None` for an unknown derivative. The joint result then remains una
 
 ## Evaluate a proposed instrument
 
-### Plan a scan
-
-[`orsia_observations.plan_scan`](src/orsia_observations/planning.py) returns an `AcquisitionPlan` for a single-detector `GenericCamera` with a `FilterBasedImager` or `SlitSpectrometer`. Other optical models raise `TypeError`. Supply a smooth Earth-fixed (ITRF) `pose_track` and the nominal ground sampling distances (GSDs) in metres. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
-
-At the scan midpoint, [Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time) estimates the pupil height `h` in metres and the speed `v` of the nadir point on WGS84 in m/s. Both must be positive. The planner uses these values throughout the scan.
-
-- **Along track**, the time between frame starts is `along_track_gsd_m / v` seconds. The exposure lasts `(along_track_gsd_m - along_track_gap_m) / v` seconds. The gap is the distance travelled without integration. It defaults to zero and must satisfy `0 <= along_track_gap_m < along_track_gsd_m`. The ground footprints can still overlap.
-- **Across track**, the optics set the pitch. For a filter imager, `pitch_m` is the detector column pitch. For a slit spectrometer, it is the detector row pitch divided by the absolute magnification along the slit. `across_track_gsd_m` must match `h * pitch_m / focal_length_m` on the nadir tangent plane to a relative tolerance of `1e-9`. A mismatch raises `ValueError` because changing exposure time cannot change this pitch.
-
-The first exposure starts at the beginning of the interval. [Instrument](../orsia-instrument/README.md#plan-an-acquisition) schedules one read per selected pixel at the end of each complete exposure with the shutter open. The `pixels` argument follows `regular_frames` and defaults to the full detector. If no exposure fits, the plan contains no reads.
-
-Call `plan.resolve()` to get the schedule. Pointing changes at fixed pupil positions leave it unchanged. To find the actual ground spacing and coverage, geolocate the reads with the acquisition poses and terrain.
-
 ### Check coverage of a ground line
 
-**Example: when do all eight filters cover the same ground?** In the [simulated Toulouse scan](../../notebooks/era5_hitran_instrument_responses.ipynb), each detector row carries a different filter. Two adjacent ground lines, A and B, each measure 50 m along track and 100 m across track. A single footprint can intersect both lines.
+**Example: ground coverage common to all eight filters.** In the [simulated Toulouse scan](../../notebooks/era5_hitran_instrument_responses.ipynb), each detector row carries a different filter. Two adjacent ground lines, A and B, each measure 50 m along track and 100 m across track. A single footprint can intersect both lines.
 
 For each band, the notebook takes the union of its [read footprints](../orsia-geometry/README.md#aggregate-by-footprint-overlap) up to the current frame. It intersects all eight unions with each line and divides the common area by the line's 5,000 m². The full simulation gives these cumulative coverage fractions:
 
@@ -277,7 +173,7 @@ Compose the planned placement, resampling and coaddition matrices in processing 
 
 ## Spectrometry and interferometry
 
-If your model predicts each spectral sample, keep the original read schedule. [`ReadSpectralMetadata`](src/orsia_observations/spectra.py) describes every scheduled read, including planned reads and those with no digital number. The coordinates identify the samples. The response describes how each read integrates light over wavelength, direction and time.
+If your model predicts each spectral sample, keep the original read schedule. [`ReadSpectralMetadata`](../orsia-instrument/src/orsia_instrument/spectra.py) describes every scheduled read, including planned reads and those with no digital number. The coordinates identify the samples. The response describes how each read integrates light over wavelength, direction and time.
 
 ### Select spectral channels
 
@@ -285,12 +181,6 @@ Supply channel centres and relative profiles or an along-slit coordinate in metr
 
 The selection keeps the metadata in schedule order even when you reorder the values. Use `positions` to look up the coordinates and any separately supplied lines of sight for `y`. Use `excluded_positions` to inspect gaps. A `SelectionRejection` has neither `positions` nor `spectral_metadata`.
 
-### Calculate the difference between interferometer ports
-
-You can process interferometer reads even though `plan_scan` cannot schedule them. Specify the ordered arms, phase offsets and physical port roles. `signed_opd_m` is the optical path of the first arm minus that of the second, in metres. For a spatial heterodyne spectrometer, `fringe_position_m` is the signed position from the port centre in grating-plane metres. `littrow_wavenumber_m_inv` is the vacuum Littrow reference in inverse metres. `SpatialHeterodyneSpectrometer.fringe_pixel` gives the centre and width used by the response.
-
-Give `port_difference_weights` explicit pairs of original read positions for the same optical sample. The port roles determine the sign: **positive port minus negative port**, regardless of storage order. Known roles must be complementary and refer to the same ordered arms. A missing or invalid read or an unknown port role leaves the pair without an output row.
-
-The function returns sparse coefficients and the original positions of the retained pairs. Apply the coefficients to the values and Jacobian. Use the same coefficients and pair positions with `compose_response` and `project_errors` for the predictions, signed bias and joint covariance. If a read occurs in several pairs, its error affects each of those differences.
+For interferometer measurements, Instrument defines the [port difference and its sign](../orsia-instrument/README.md#calculate-the-difference-between-interferometer-ports).
 
 [Orsia libraries](../../README.md#libraries)

@@ -15,11 +15,11 @@ from orsia_foundations.radiometry import PredictionStatus
 from orsia_foundations.timebase import OpticalWindows, TemporalSupports
 from orsia_geometry.remap.grids.affine import RasterGrid
 from orsia_geometry.sampling import Bilinear, Nearest, SamplingStatus, TargetToSourceMap
+from orsia_instrument.bands import BandImage, _assemble_band
+from orsia_instrument.measure import ErrorAssumption, MeasurementErrors, compose_response
+from orsia_instrument.placement import ImagePlacement, ReadPlacement
 from orsia_instrument.reads import MeasurementStatus, ReadFlag, ReadSensitivity
-from orsia_observations.bands import BandImage, assemble_band
 from orsia_observations.coaddition import coadd, coadd_coefficients
-from orsia_observations.measure import ErrorAssumption, MeasurementErrors, compose_response
-from orsia_observations.placement import ImagePlacement, ReadPlacement
 from orsia_observations.selection import MeasurementSelection, select_measurements
 from orsia_observations.spatial import resample
 
@@ -138,7 +138,7 @@ def test_native_placement_preserves_absent_read_and_propagates_through_reordered
     )
     placement = ImagePlacement((2, 3))
     ids = np.array([3, 0, 1, -1, 2, 4], dtype=np.intp)
-    band = assemble_band(native, placement, ids)
+    band = _assemble_band(native, placement, ids)
     assert isinstance(band.temporal_support, ReadPlacement) and band.temporal_support.timing is t
     ids[:] = 0
     np.testing.assert_array_equal(band.temporal_support.read_indices, [3, 0, 1, -1, 2, 4])
@@ -175,8 +175,6 @@ def test_native_placement_preserves_absent_read_and_propagates_through_reordered
 
 def _imported_band():
     return BandImage(
-        "radiance",
-        "unit",
         np.array([[1, np.nan, 8]], dtype=np.float32),
         np.array([[True, False, True]]),
         np.full((1, 3), ReadFlag.SUSPECT, dtype=np.uint32),
@@ -347,6 +345,8 @@ def test_coaddition_rejects_distinct_placements_and_accepts_explicit_exclusion()
     same_shape = replace(a, placement=ImagePlacement(a.placement.shape_rc))
     with pytest.raises(ValueError, match="same placement"):
         coadd(((a, 1), (same_shape, 1)))
+    with pytest.raises(ValueError, match="band identifier"):
+        coadd(((replace(a, band_id="clear"), 1), (replace(a, band_id="dim"), 1)))
     with pytest.raises(ValueError, match="requires at least one"):
         coadd(())
     for weight in (-1, float("nan"), doubles([[3, -1, 2]])):
@@ -361,7 +361,7 @@ def test_band_boundary_rejects_wrong_placement_and_indices():
     p = ImagePlacement((1, 3))
     for indices in ([0, 1], [0, 0, 1], [-2, 0, 1], [5, 0, 1]):
         with pytest.raises(ValueError):
-            assemble_band(reads(), p, np.array(indices, dtype=np.intp))
+            _assemble_band(reads(), p, np.array(indices, dtype=np.intp))
     with pytest.raises(ValueError, match="grid shape"):
         ImagePlacement((1, 2), RasterGrid("EPSG:4326", (1, 0, 0, 0, 1, 0), (1, 3)))
     with pytest.raises(ValueError, match="placement shape"):

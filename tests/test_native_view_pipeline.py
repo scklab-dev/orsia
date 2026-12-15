@@ -22,14 +22,14 @@ from orsia_geometry.sampling import (
 )
 from orsia_geometry.sights import GroundLocations
 from orsia_geometry.terrain import GroundHitStatus
+from orsia_instrument.bands import BandImage, _assemble_band, place_centers, place_regions
+from orsia_instrument.measure import compose_response, stack_read_projections
+from orsia_instrument.placement import ImagePlacement
 from orsia_instrument.reads import MeasurementStatus, ReadSensitivity
 from orsia_inverse.fit import FitSolution, fit_state
 from orsia_inverse.information import LocalInformation, local_information
 from orsia_inverse.model import StateParameter
-from orsia_observations.bands import BandImage, assemble_band, place_centers, place_regions
 from orsia_observations.coaddition import coadd, coadd_coefficients
-from orsia_observations.measure import compose_response, stack_read_projections
-from orsia_observations.placement import ImagePlacement
 from orsia_observations.selection import MeasurementSelection, select_measurements
 from orsia_observations.spatial import resample
 from orsia_registration.direct import NormalizedCrossCorrelation
@@ -109,8 +109,6 @@ def test_native_remapping_separates_working_view_domain_and_contributors():
     assert planned.nnz == 1 and planned[2, 3 * 9 + 5] == 1.0
 
     band = BandImage(
-        "radiance",
-        "unit",
         values,
         native_valid,
         np.zeros(shape, dtype=np.uint32),
@@ -161,8 +159,6 @@ def test_imported_native_centres_to_map_without_schedule_or_response():
     valid = np.ones(values.shape, dtype=np.bool_)
     valid[0, 0] = False
     source = BandImage(
-        "radiance",
-        "W m^-2 sr^-1 nm^-1",
         values,
         valid,
         np.zeros(values.shape, dtype=np.uint32),
@@ -198,8 +194,6 @@ def test_imported_band_by_surface_uses_the_same_admission_for_means_and_coverage
         (1, 3),
     )
     band = BandImage(
-        "radiance",
-        "W m^-2 sr^-1 nm^-1",
         np.array([[8, 20, 90]], dtype=np.float32),
         np.array([[True, False, True]]),
         np.zeros((1, 3), dtype=np.uint32),
@@ -238,7 +232,7 @@ def test_native_geometry_placement_uses_band_order_without_rejecting_radiance():
     raw = reads()
     placement = ImagePlacement((2, 2))
     read_indices = np.array([3, -1, 0, 1], dtype=np.intp)
-    band = assemble_band(raw, placement, read_indices)
+    band = _assemble_band(raw, placement, read_indices)
     rows = np.array([1, 3], dtype=np.intp)
     centers = GroundLocations(
         f64([[2, 1, 8], [5, 6, np.nan]]),
@@ -343,7 +337,7 @@ def test_shared_read_through_remap_coaddition_and_derived_estimation():
 
     aligned_bands = tuple(
         resample(
-            assemble_band(native, source, rows),
+            _assemble_band(native, source, rows),
             target=target,
             interpolator=Bilinear(mapping),
         ).band
@@ -402,7 +396,9 @@ def test_shared_read_through_remap_coaddition_and_derived_estimation():
     np.testing.assert_allclose(result.state, truth)
 
     planned = compose_response(
-        ((model.space, model),), MeasurementSpace(("product row",), (3,), "radiance", "unit"), w
+        ((model.space, model),),
+        MeasurementSpace(("product row",), (3,), "radiance", "W m^-2 sr^-1 nm^-1"),
+        w,
     )
     assert planned is not None
     columns = [planned.predict(cast(Any, direction)) for direction in np.eye(2, dtype=np.float64)]
@@ -422,7 +418,7 @@ def test_read_projection_keeps_distinct_calibrations_and_merges_reused_columns()
     second = replace(first, values=first.values + 4)
     placement = ImagePlacement((1, 2))
     bands = tuple(
-        assemble_band(r, placement, np.array([3, 0], dtype=np.intp)) for r in (first, second)
+        _assemble_band(r, placement, np.array([3, 0], dtype=np.intp)) for r in (first, second)
     )
     combined = coadd(((bands[1], 3), (bands[0], 1)))
     one = select_measurements(first, [0])
@@ -446,8 +442,6 @@ def _replay_registration_and_coaddition(reference, moving, reference_valid, esti
 
     def aligned(values, valid, coords):
         band = BandImage(
-            "radiance",
-            "unit",
             values,
             valid,
             np.zeros(source.shape_rc, dtype=np.uint32),

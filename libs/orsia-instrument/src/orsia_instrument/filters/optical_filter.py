@@ -172,9 +172,12 @@ class OpticalFilter:
             wavelength wherever this filter is used, and a scalar is constant. The model uses
             zero outside a curve's spectral support. A law supplies its own response at all
             requested coordinates, including any wavelengths at which it models zero transmission.
+        band_id: Stable channel name required for frame imaging. Reuse the same
+            filter object for all mosaic blocks of a channel.
     """
 
     transmission: SpectralCurve[Float] | float | TransmissionLaw
+    band_id: str | None = None
 
     def __post_init__(self) -> None:
         """Validate the absolute transmission representation.

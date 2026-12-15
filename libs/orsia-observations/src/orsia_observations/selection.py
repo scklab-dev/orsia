@@ -10,9 +10,8 @@ from orsia_foundations.indexing import checked_positions
 from orsia_foundations.measurement import MeasurementSpace
 from orsia_foundations.precision import require_float_dtype
 from orsia_foundations.radiometry import PredictionStatus
-
-from .bands import BandImage
-from .measure import ErrorAssumption, ReadProjection
+from orsia_instrument.bands import BandImage
+from orsia_instrument.measure import ErrorAssumption, ReadProjection
 
 if TYPE_CHECKING:
     from orsia_foundations.arrays import FloatVector, IndexVector, MaskVector, UInt8Vector
@@ -21,8 +20,7 @@ if TYPE_CHECKING:
     from orsia_foundations.measurement import MeasurementResponse
     from orsia_foundations.radiometry import PupilRadiance
     from orsia_instrument.reads import CalibratedReads
-
-    from .spectra import ReadSpectralMetadata
+    from orsia_instrument.spectra import ReadSpectralMetadata
 
 
 @dataclass(frozen=True, slots=True, eq=False)

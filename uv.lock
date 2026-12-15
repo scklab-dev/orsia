@@ -1043,6 +1043,7 @@ source = { editable = "libs/orsia-instrument" }
 dependencies = [
     { name = "numpy" },
     { name = "orsia-foundations" },
+    { name = "orsia-geometry" },
     { name = "scipy" },
 ]
 
@@ -1050,6 +1051,7 @@ dependencies = [
 requires-dist = [
     { name = "numpy", specifier = ">=2.3,<3" },
     { name = "orsia-foundations", editable = "libs/orsia-foundations" },
+    { name = "orsia-geometry", editable = "libs/orsia-geometry" },
     { name = "scipy", specifier = ">=1.18,<2" },
 ]
 

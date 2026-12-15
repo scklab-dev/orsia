@@ -31,7 +31,7 @@ def test_select_applies_same_permutation_to_values_bias_covariance_and_response(
         return Covariance.from_matrix(joint[np.ix_(positions, positions)])
 
     class Response:
-        space = MeasurementSpace(("read",), (5,), "radiance", "unit")
+        space = MeasurementSpace(("read",), (5,), "radiance", "W m^-2 sr^-1 nm^-1")
         sensitivity = normalization
         domain = np.array([True, False, True, False, True])
 
@@ -51,7 +51,7 @@ def test_select_applies_same_permutation_to_values_bias_covariance_and_response(
     )
     selected = select_measurements(p, [4, 3, 0, 1, 2])
     assert isinstance(selected, MeasurementSelection)
-    assert selected.space == MeasurementSpace(("read",), (3,), "radiance", "unit")
+    assert selected.space == MeasurementSpace(("read",), (3,), "radiance", "W m^-2 sr^-1 nm^-1")
     np.testing.assert_array_equal(selected.y, [0, 3, -1])
     np.testing.assert_array_equal(selected.positions, [3, 0, 2])
     np.testing.assert_array_equal(selected.excluded_positions, [4, 1])

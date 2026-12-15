@@ -7,6 +7,7 @@ import numpy as np
 
 if TYPE_CHECKING:
     from orsia_foundations.arrays import IndexVector
+    from orsia_geometry.footprints import PixelFootprints
     from orsia_geometry.grids import CenterGrid, RasterGrid
     from orsia_instrument.scheduling import ReadSchedule
 
@@ -38,10 +39,11 @@ class ReadPlacement:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ImagePlacement:
-    """A shared image frame, with optional geographic grid in the same row and column order."""
+    """Shared frame with optional geographic grid and footprints in image order."""
 
     shape_rc: tuple[int, int]
     grid: CenterGrid | RasterGrid | None = None
+    footprints: PixelFootprints | None = None
 
     def __post_init__(self) -> None:
         shape = self.shape_rc
@@ -53,3 +55,5 @@ class ImagePlacement:
             raise ValueError("placement shape must have two positive integer dimensions")
         if self.grid is not None and self.grid.shape != shape:
             raise ValueError("grid shape must match the placement")
+        if self.footprints is not None and self.footprints.shape_rc != shape:
+            raise ValueError("footprint shape must match the placement")

@@ -58,6 +58,46 @@ def plan_scan(
         ValueError: Invalid interval, motion, distances, camera layout or pixel
             selection, incompatible pitch, or unrepresentable schedule.
     """
+    interval = pose_track.validity if scan_interval is None else scan_interval
+    exposure, period = scan_cadence(
+        instrument,
+        pose_track=pose_track,
+        scan_interval=interval,
+        along_track_gsd_m=along_track_gsd_m,
+        across_track_gsd_m=across_track_gsd_m,
+        along_track_gap_m=along_track_gap_m,
+    )
+    schedule = regular_frames(
+        instrument.fpa.placement().detector,
+        start_s=interval.start_s,
+        stop_s=interval.stop_s,
+        exposure_duration_s=exposure,
+        frame_period_s=period,
+        pixels=pixels,
+    )
+    return AcquisitionPlan(epoch=interval.epoch, detector=schedule)
+
+
+def scan_cadence(
+    instrument: GenericCamera[OpticalInstrument],
+    *,
+    pose_track: PoseTrack,
+    along_track_gsd_m: float,
+    across_track_gsd_m: float,
+    along_track_gap_m: float = 0.0,
+    scan_interval: TimeInterval | None = None,
+) -> tuple[float, float]:
+    """Set frame timing from nominal nadir distances without resolving pixels.
+
+    Use the same camera, pose track, ground distances in metres, gap and
+    optional UTC interval as `plan_scan`. Evaluate motion at the midpoint.
+
+    Returns:
+        Exposure duration and frame period in seconds for the frame mode.
+    Raises:
+        TypeError: Unsupported optical model.
+        ValueError: Invalid interval, motion, distances or detector pitch.
+    """
     if not (isfinite(along_track_gsd_m) and 0 <= along_track_gap_m < along_track_gsd_m):
         raise ValueError("require finite 0 <= along_track_gap_m < along_track_gsd_m")
     if not (isfinite(across_track_gsd_m) and across_track_gsd_m > 0):
@@ -80,12 +120,4 @@ def plan_scan(
     if not isclose(across_track_gsd_m, projected_m, rel_tol=1e-9):
         raise ValueError(f"across_track_gsd_m must match the nadir pitch of {projected_m} m")
 
-    schedule = regular_frames(
-        detector,
-        start_s=interval.start_s,
-        stop_s=interval.stop_s,
-        exposure_duration_s=(along_track_gsd_m - along_track_gap_m) / speed_m_s,
-        frame_period_s=along_track_gsd_m / speed_m_s,
-        pixels=pixels,
-    )
-    return AcquisitionPlan(epoch=interval.epoch, detector=schedule)
+    return (along_track_gsd_m - along_track_gap_m) / speed_m_s, along_track_gsd_m / speed_m_s

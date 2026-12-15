@@ -2,11 +2,25 @@
 
 With `orsia-instrument`, you can [compare instrument designs](#compare-instrument-designs) by giving each one the same scene. The library predicts how many electrons each pixel collects and simulates the raw pixel value that the instrument records as a digital number (DN).
 
-If you already have raw pixel values, start with [calibration and geolocation](#process-detector-measurements). You can convert these values to radiance with just the read schedule and calibration coefficients, without simulating the camera.
+For a fixed filter or a filter mosaic, use the same [Level 1B processing](#produce-level-1b-frames) for recorded and simulated frames. For other optical models and readout sequences, the library provides [native calibration and projection operations](#process-detector-measurements).
+
+## Produce Level 1B frames
+
+[`FrameImager`](src/orsia_instrument/frames.py) in `orsia_instrument.frames` defines the measurement mode for a single detector with a `FixedFilterImager`. Give each `OpticalFilter` a distinct `band_id`. Reuse the same filter object wherever that band recurs in a mosaic. The filter mounted over a pixel determines both its simulated transmission and its output band.
+
+Configure the camera, optical frame, exposure duration and optional frame period once. Each frame has one simultaneous reset and one read per selected pixel with the shutter open. By default the mode reads the full detector. A mode with a sparse readout supplies a deterministic `pixels(frame)` rule. `instrument.schedule(interval)` returns the complete read axis for the UTC interval and rejects an empty acquisition.
+
+1. **Obtain telemetry.** For recorded data, decode the acquisition interval, full `DetectorReads` and flight configuration into `FrameTelemetry`. The configuration identifies the `FilterLayout` by block dimensions and band identifiers. Keep lost reads on the schedule with `received=False`. For a simulation, `raw = instrument.simulate(scene, acquisition, rng=rng)` returns the same telemetry. Only `FrameAcquisition` needs the simulated pose and readout laws.
+2. **Supply calibration and navigation.** Bind `RadiometricCalibration` to `raw.reads.timing`. `ReadSensitivity.resolve` defaults to electrons per unit spectral radiance in W m⁻² sr⁻¹ nm⁻¹. Use the estimated pupil poses for navigation. The [Toulouse scan](../../notebooks/era5_hitran_instrument_responses.ipynb) uses identical simulated and estimated poses as a controlled case.
+3. **Process the frames.** `l1b = instrument.to_l1b(raw, calibration, navigation)` verifies the detector addresses, read IDs, timing, shutter windows, filter layout, radiance quantity and units before forming bands. A mismatch raises `ValueError`. The mode [calibrates the DN](#process-detector-measurements) and uses navigation to compute the response and ground centres at the exposure midpoints. The default surface is the WGS84 ellipsoid. Set `surface` for terrain and configure `footprint_sampling` for geometric footprints of the active detector area during each exposure.
+
+Each `band = l1b.bands[band_id]` contains the smallest detector rectangle enclosing that band’s scheduled pixels across the acquisition. Each frame uses that same rectangle. The image stacks the rectangles vertically in `l1b.frame_numbers` order. A scheduled pixel contributes its own radiance with unit weight. A lost read keeps its time and position with status `MISSING_READ`. Unscheduled cells and other filters inside the rectangle have status `UNPLACED`. Both kinds of gaps contain `NaN`. The mode preserves separate exposures because adjacent frames can cover different ground.
+
+`band.placement.grid` holds WGS84 centres in degrees. A missing ground intersection leaves a pair of `NaN` coordinates without changing radiometric admission. `band.placement.footprints` holds the optional contours. `l1b.native`, `l1b.read_band_ids`, `l1b.centers` and `l1b.footprints` follow the complete read axis. For each admitted cell, `band.read_projection` identifies its source and coefficient. The response, signed bias and available covariance follow the same placement. [Observations](../orsia-observations/README.md) can then align products, combine repeated measurements and select values for retrieval.
 
 ## Compare instrument designs
 
-### Which filter makes the absorption easier to measure?
+### Absorption contrast by filter
 
 The [instrument notebook](../../notebooks/era5_hitran_instrument_responses.ipynb) compares a wide filter with a mosaic of eight narrow filters. Both cameras observe the same spectrum for about 3.79 ms. The notebook repeats the calculation after adding a synthetic absorption feature that reduces the radiance by 70% at 1649 nm.
 
@@ -106,7 +120,7 @@ print(area[0, 0, 0])  # [1.8e-05 3.6e-05 1.8e-05]
 
 <a name="exposure-integration"></a>
 
-### How many electrons does the pixel collect?
+### Mean photoelectron count
 
 Now expose the pixel for 10 ms. The camera looks straight down at a uniform scene with a spectral radiance of 0.02 W m⁻² sr⁻¹ nm⁻¹ at the entrance pupil. The shutter stays open until the detector reads the pixel.
 
@@ -126,7 +140,7 @@ A gap in the input spectrum where the pixel responds makes the prediction unavai
 
 <a name="simulate-an-l0-acquisition-by-read"></a>
 
-### How much do raw pixel values vary?
+### Variation in raw pixel values
 
 At 2 electrons per digital number (DN) and an offset of 10 DN, the mean signal corresponds to about 1,283 DN. For one exposure, the photon noise and read noise give a standard deviation of `sqrt(2546 + 3²) / 2`, or about 25 DN before rounding. We can check that estimate by simulating the same exposure 100 times.
 
@@ -152,7 +166,7 @@ To repeat this check with the [two cameras in the notebook](../../DEVELOPMENT.md
 
 ## Process detector measurements
 
-### Which measurements can you keep?
+### Valid and missing measurements
 
 Three pixels share a 10 ms exposure. The instrument records a raw value of 110 DN for the first pixel and 10 DN for the last. The middle measurement never arrives. The processing pipeline has to distinguish that gap from the zero radiance measured by the last pixel.
 
@@ -183,7 +197,7 @@ frames = regular_frames(detector, start_s=0, stop_s=0.01, exposure_duration_s=0.
 timing = AcquisitionPlan(epoch=epoch, detector=frames).resolve()
 sensitivity = ReadSensitivity.resolve(
     timing, 10_000, validity=TimeInterval(epoch, 0, 1),
-    quantity="radiance", unit="W m^-2 sr^-1 nm^-1", convention="flat spectrum per nm",
+    convention="flat spectrum per nm",
 )
 calibration = RadiometricCalibration(sensitivity, gain_e_per_dn=2, offset_dn=10, dark_rate_e_s=0)
 ```
@@ -225,7 +239,7 @@ Pass the projection as `detector` to `detector_to_ground` in [Orsia Geometry](..
 
 That point locates the nominal ray at one instant. During a scan, the camera moves while the shutter is open, and each pixel receives light from a range of directions. To see whether two bands observed the same area, compare their [ground footprints](../orsia-observations/README.md#check-coverage-of-a-ground-line).
 
-You can now [assemble a band image](../orsia-observations/README.md#band-placement-resampling-and-selection) in Orsia Observations. Carry the validity mask with the radiances so that the missing pixel stays a gap and the measured zero contributes to the image.
+The [frame mode](#produce-level-1b-frames) places the radiance and geometry together and retains the validity mask.
 
 ## Reference
 
@@ -254,7 +268,28 @@ For a custom model, [`OpticalInstrument`](src/orsia_instrument/instruments/optic
 
 A reset starts a new accumulation of charge. A shutter opening determines when scene light can contribute. A read samples the accumulated charge. If you read the same pixel twice without a reset, the second read includes the earlier charge even if the first measurement never arrived.
 
-[Scheduling](src/orsia_instrument/scheduling.py) covers regular frames, staggered rows, repeated reads and shutter windows. `regular_frames` schedules one read per selected pixel at the end of each complete exposure. `AcquisitionPlan.resolve()` matches those intervals to the shutter openings. For a moving camera, you can also [plan a scan](../orsia-observations/README.md#plan-a-scan) from the pose and desired ground sampling distances.
+[Scheduling](src/orsia_instrument/scheduling.py) covers regular frames, staggered rows, repeated reads and shutter windows. `regular_frames` schedules one read per selected pixel at the end of each complete exposure. `AcquisitionPlan.resolve()` matches those intervals to the shutter openings. For a moving camera, you can also [plan a scan](#plan-a-scan) from the pose and desired ground sampling distances.
+
+### Plan a scan
+
+[`orsia_instrument.planning.plan_scan`](src/orsia_instrument/planning.py) returns an `AcquisitionPlan` for a single-detector `GenericCamera` with a `FilterBasedImager` or `SlitSpectrometer`. Other optical models raise `TypeError`. Supply a smooth Earth-fixed (ITRF) `pose_track` and the nominal ground sampling distances (GSDs) in metres. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
+
+At the scan midpoint, [Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time) estimates the pupil height `h` in metres and the speed `v` of the nadir point on WGS84 in m/s. Both must be positive. The planner uses these values throughout the scan.
+
+- **Along track**, the time between frame starts is `along_track_gsd_m / v` seconds. The exposure lasts `(along_track_gsd_m - along_track_gap_m) / v` seconds. The gap is the distance travelled without integration. It defaults to zero and must satisfy `0 <= along_track_gap_m < along_track_gsd_m`. The ground footprints can still overlap.
+- **Across track**, the optics set the pitch. For a filter imager, `pitch_m` is the detector column pitch. For a slit spectrometer, it is the detector row pitch divided by the absolute magnification along the slit. `across_track_gsd_m` must match `h * pitch_m / focal_length_m` on the nadir tangent plane to a relative tolerance of `1e-9`. A mismatch raises `ValueError` because changing exposure time cannot change this pitch.
+
+The first exposure starts at the beginning of the interval. `regular_frames` schedules one read per selected pixel at the end of each complete exposure with the shutter open. The `pixels` argument follows `regular_frames` and defaults to the full detector. If no exposure fits, the plan contains no reads.
+
+Call `plan.resolve()` to get the schedule. To configure `FrameImager` directly from the same ground distances, use `orsia_instrument.planning.scan_cadence` to obtain the exposure duration and frame period in seconds. Pointing changes at fixed pupil positions leave it unchanged. To find the actual ground spacing and coverage, geolocate the reads with the acquisition poses and terrain.
+
+### Calculate the difference between interferometer ports
+
+For interferometers, `orsia_instrument.spectra` supplies lower-level processing operations. The frame mode does not produce interferometer Level 1B products. Specify the ordered arms, phase offsets and physical port roles. `signed_opd_m` is the optical path of the first arm minus that of the second, in metres. For a spatial heterodyne spectrometer, `fringe_position_m` is the signed position from the port centre in grating-plane metres. `littrow_wavenumber_m_inv` is the vacuum Littrow reference in inverse metres. `SpatialHeterodyneSpectrometer.fringe_pixel` gives the centre and width used by the response.
+
+Give `port_difference_weights` explicit pairs of original read positions for the same optical sample. The port roles determine the sign: **positive port minus negative port**, regardless of storage order. Known roles must be complementary and refer to the same ordered arms. A missing or invalid read or an unknown port role leaves the pair without an output row.
+
+The function returns sparse coefficients and the original positions of the retained pairs. Apply the coefficients to the values and Jacobian. Use the same coefficients and pair positions with `compose_response` and `project_errors` from `orsia_instrument.measure` for the predictions, signed bias and joint covariance. If a read occurs in several pairs, its error affects each of those differences.
 
 ### Resolve changes during the exposure
 

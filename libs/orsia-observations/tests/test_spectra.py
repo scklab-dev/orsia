@@ -10,14 +10,14 @@ from observation_read_support import reads
 from orsia_foundations.covariance import Covariance
 from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
 from orsia_foundations.measurement import MeasurementResponse, MeasurementSpace
-from orsia_observations.measure import MeasurementErrors, compose_response, project_errors
-from orsia_observations.selection import MeasurementSelection, select_measurements
-from orsia_observations.spectra import (
+from orsia_instrument.measure import MeasurementErrors, compose_response, project_errors
+from orsia_instrument.spectra import (
     PhaseConventions,
     ReadSpectralCharacterization,
     ReadSpectralMetadata,
     port_difference_weights,
 )
+from orsia_observations.selection import MeasurementSelection, select_measurements
 
 
 def vector(x):
