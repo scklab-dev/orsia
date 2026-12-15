@@ -17,7 +17,6 @@ members = [
     "orsia-geometry",
     "orsia-instrument",
     "orsia-inverse",
-    "orsia-observations",
     "orsia-radiative",
     "orsia-registration",
     "orsia-scene",
@@ -1069,27 +1068,6 @@ dependencies = [
 requires-dist = [
     { name = "numpy", specifier = ">=2.3,<3" },
     { name = "orsia-foundations", editable = "libs/orsia-foundations" },
-    { name = "scipy", specifier = ">=1.18,<2" },
-]
-
-[[package]]
-name = "orsia-observations"
-version = "0.1.0"
-source = { editable = "libs/orsia-observations" }
-dependencies = [
-    { name = "numpy" },
-    { name = "orsia-foundations" },
-    { name = "orsia-geometry" },
-    { name = "orsia-instrument" },
-    { name = "scipy" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "numpy", specifier = ">=2.3,<3" },
-    { name = "orsia-foundations", editable = "libs/orsia-foundations" },
-    { name = "orsia-geometry", editable = "libs/orsia-geometry" },
-    { name = "orsia-instrument", editable = "libs/orsia-instrument" },
     { name = "scipy", specifier = ">=1.18,<2" },
 ]
 

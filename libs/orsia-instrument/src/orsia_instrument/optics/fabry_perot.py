@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..camera.projection import forward_slopes, slopes_to_focal_plane
 from ..filters.fabry_perot import FabryPerotFilter
-from ..projection import forward_slopes, slopes_to_focal_plane
 from .filter_based import FilterBasedImager
 from .model import PixelOpticalSupport, working_curve
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from orsia_foundations.curves import SpectralCurve
     from orsia_foundations.precision import Float, FloatArray, FloatDType
 
-    from ..components import EntranceOptics
+    from ..camera.components import EntranceOptics
     from .filter_based import RegisteredFootprint
     from .model import FieldWindow, SpectralKnots
 

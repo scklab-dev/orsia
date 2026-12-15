@@ -7,8 +7,8 @@ import numpy as np
 from orsia_foundations.image import PixelAddresses
 from orsia_foundations.time import TimeInterval
 from orsia_foundations.timebase import OpticalWindows
-from orsia_instrument.reads import CalibratedReads, MeasurementStatus, ReadSensitivity
-from orsia_instrument.scheduling import ReadSchedule
+from orsia_instrument.acquisition.reads import CalibratedReads, MeasurementStatus, ReadSensitivity
+from orsia_instrument.acquisition.scheduling import ReadSchedule
 
 
 def reads():

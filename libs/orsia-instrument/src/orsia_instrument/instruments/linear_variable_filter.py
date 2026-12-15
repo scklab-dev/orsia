@@ -3,18 +3,18 @@
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ..channels import focal_center
-from ..instrument import Instrument
+from ..level1.channels import focal_center
 from ..optics.linear_variable_filter import LinearVariableFilterOptics
 from ..products import Channel
+from .base import Instrument
 
 if TYPE_CHECKING:
     from orsia_foundations.curves import SpectralCurve
     from orsia_foundations.precision import Float
 
+    from ..camera.psf import GaussianPSF, IdealPointImage, OpticalPSF
     from ..filters import LinearVariableFilter
-    from ..instrument import Swath
-    from ..psf import GaussianPSF, IdealPointImage, OpticalPSF
+    from .base import Swath
 
 
 @dataclass(frozen=True, slots=True, eq=False, kw_only=True)

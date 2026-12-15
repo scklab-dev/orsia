@@ -64,7 +64,7 @@ After `setup`, run from the workspace root:
 MPLBACKEND=module://matplotlib_inline.backend_inline devbox run -- uv run --locked --all-packages jupyter execute --timeout=1800 notebooks/era5_hitran_instrument_responses.ipynb
 ```
 
-Add `--inplace` to retain the plots and tables from the full run. For an execution check, set `ORSIA_INSTRUMENT_QUICK=1` and omit `--inplace` to preserve the full results. Quick mode uses 21 atmospheric spectral points and only one mosaic read per band, so its coverage differs from the [full Toulouse scan](libs/orsia-observations/README.md#check-coverage-of-a-ground-line).
+Add `--inplace` to retain the plots and tables from the full run. For an execution check, set `ORSIA_INSTRUMENT_QUICK=1` and omit `--inplace` to preserve the full results. Quick mode uses 21 atmospheric spectral points and only one mosaic read per band, so its coverage differs from the [full Toulouse scan](libs/orsia-instrument/selection.md#check-coverage-of-a-ground-line).
 
 The main experiment checks flat-reference calibration and compares the integral of each plotted spectrum–response product with the native charge prediction. The appendix checks read counts, calibration, geolocation, footprint union areas and coverage fractions. It maps the area of each ground line observed in all eight bands after seven, eight and nine frames. The full run checks the fractions after frames 8 and 9 against a local tangent-plane calculation. These checks do not qualify the models against flight data.
 

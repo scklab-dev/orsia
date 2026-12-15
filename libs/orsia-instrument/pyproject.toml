@@ -1,7 +1,7 @@
 [project]
 name = "orsia-instrument"
 version = "0.1.0"
-description = "Camera response, detector simulation and Level 1B formation"
+description = "Camera response, detector simulation, Level 1B formation and component selection"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 readme = "README.md"

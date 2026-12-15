@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
-from ..formation import Row, reason_for, single
-from ..instrument import Instrument
+from ..acquisition.reads import MeasurementStatus as Status
+from ..level1.formation import Row, reason_for, single
 from ..optics.two_beam import (
     InterferometerOutputPort,
     LinearOPD,
@@ -14,14 +14,14 @@ from ..optics.two_beam import (
     StripOPD,
     TwoBeamOptics,
 )
-from ..reads import MeasurementStatus as Status
+from .base import Instrument
 from .opd_sampling import fringe_channel, selected_paths
 
 if TYPE_CHECKING:
     from orsia_foundations.curves import SpectralCurve
     from orsia_foundations.precision import Float
 
-    from ..instrument import Swath
+    from .base import Swath
 
 
 @dataclass(frozen=True, slots=True, eq=False, kw_only=True)

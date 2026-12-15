@@ -2,15 +2,18 @@
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from scipy.sparse import csr_array
+
+from orsia_foundations.indexing import checked_positions
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from orsia_foundations.arrays import Float64Vector, FloatDenseMatrix, IndexVector
+    from orsia_foundations.indexing import Positions
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -76,6 +79,31 @@ class JointErrors:
     def covariance(self) -> FloatDenseMatrix[np.float64] | None:
         """Total signal covariance, or None when the residual is unknown."""
         return self.submatrix(np.arange(self.bias.size, dtype=np.intp))
+
+    def select(self, positions: Positions) -> JointErrors:
+        """Select signals at distinct `positions` without changing coordinate support.
+
+        Returns:
+            Read-only snapshots in request order, retaining the residual representation,
+            signed bias, shared source names and unknown entries.
+        Raises:
+            ValueError: Invalid, repeated or out-of-range positions.
+        """
+        p = checked_positions(positions, self.bias.size)
+        residual = self.residual
+        if isinstance(residual, csr_array):
+            residual = cast(csr_array, residual[np.ix_(p, p)])
+        elif residual is not None:
+            residual = residual[np.ix_(p, p)]
+        return JointErrors(
+            self.bias[p],
+            residual,
+            {
+                name: ErrorSource(source.signal[p], source.coordinates)
+                for name, source in (self.sources or {}).items()
+            },
+            self.coordinate_bias,
+        )
 
     def submatrix(self, positions: IndexVector) -> FloatDenseMatrix[np.float64] | None:
         """Materialize the joint covariance only at requested signal `positions`.

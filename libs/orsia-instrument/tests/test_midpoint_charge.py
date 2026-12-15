@@ -29,8 +29,8 @@ from orsia_instrument import (
     LinearVariableFilterOptics,
     SlitOptics,
 )
-from orsia_instrument.readout import ReadoutLaw
-from orsia_instrument.scheduling import ReadSchedule
+from orsia_instrument.acquisition.scheduling import ReadSchedule
+from orsia_instrument.simulation.readout import ReadoutLaw
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 CAMERA = finite_band_camera(

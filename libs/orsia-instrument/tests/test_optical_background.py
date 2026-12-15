@@ -29,10 +29,10 @@ from orsia_instrument import (
     ScheduledRead,
     ShutterSchedule,
 )
-from orsia_instrument.calibration import RadiometricCalibration, calibrate
-from orsia_instrument.readout import ReadoutLaw, simulate_reads
-from orsia_instrument.reads import MeasurementStatus, ReadFlag, ReadSensitivity
-from orsia_instrument.thermal import (
+from orsia_instrument.acquisition.reads import MeasurementStatus, ReadFlag, ReadSensitivity
+from orsia_instrument.level1.calibration import RadiometricCalibration, calibrate
+from orsia_instrument.simulation.readout import ReadoutLaw, simulate_reads
+from orsia_instrument.simulation.thermal import (
     ImagerTemperatures,
     ImagerThermalModel,
     ShutterState,

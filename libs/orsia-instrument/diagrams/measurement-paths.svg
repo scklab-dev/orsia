@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="258" viewBox="0 0 840 258" role="img" aria-labelledby="description">
+  <desc id="description">For retrieval, select Level 1B values with their response and errors. For a performance study, select the planned Jacobian rows and noise. The same rules preserve request order on both paths.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L10 5 0 10Z" fill="#375770"/>
+    </marker>
+  </defs>
+  <rect width="840" height="258" rx="12" fill="#f1f6f9"/>
+  <g fill="white" stroke="#8da8bb" stroke-width="1.5">
+    <rect x="18" y="18" width="214" height="98" rx="8"/>
+    <rect x="18" y="142" width="214" height="98" rx="8"/>
+  </g>
+  <rect x="272" y="18" width="266" height="222" rx="8" fill="#d5f1eb" stroke="#45897f"/>
+  <g fill="#133752">
+    <rect x="578" y="18" width="244" height="98" rx="8"/>
+    <rect x="578" y="142" width="244" height="98" rx="8"/>
+  </g>
+  <g fill="none" stroke="#375770" stroke-width="2.5" marker-end="url(#arrow)">
+    <path d="M232 67H272"/><path d="M232 191H272"/>
+    <path d="M538 67H578"/><path d="M538 191H578"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="17" text-anchor="middle" fill="#133752">
+    <g font-size="19" font-weight="bold">
+      <text x="125" y="53">Level 1B product</text>
+      <text x="125" y="177">Planned components</text>
+      <text x="405" y="58">Selection rules</text>
+      <text x="700" y="49" fill="white">Retrieval</text>
+      <text x="700" y="173" fill="white">Performance study</text>
+    </g>
+    <text x="125" y="83">Observed radiances</text>
+    <text x="125" y="207">Assumed availability</text>
+    <text x="405" y="93">Scene elements and cycles</text>
+    <text x="405" y="121">Labels and required groups</text>
+    <text x="405" y="149">Quality and coverage</text>
+    <path d="M304 169H506" stroke="#45897f"/>
+    <text x="405" y="204" font-weight="bold">Keep request order</text>
+    <g fill="white">
+      <text x="700" y="76">Values, response</text><text x="700" y="98">and joint errors</text>
+      <text x="700" y="200">Jacobian rows</text><text x="700" y="222">and predicted noise</text>
+    </g>
+  </g>
+</svg>

@@ -18,7 +18,7 @@ from orsia_instrument import (
     OpticalFilter,
     SlitOptics,
 )
-from orsia_instrument.planning import plan_scan
+from orsia_instrument.acquisition.planning import plan_scan
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 VALIDITY = TimeInterval(EPOCH, -0.5, 0.9)

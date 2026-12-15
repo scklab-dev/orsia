@@ -3,11 +3,11 @@
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar
 
-from ..formation import reconstruct
-from ..instrument import Instrument, Reconstruction
+from ..level1.formation import reconstruct
 from ..optics.model import FieldWindow
 from ..optics.spatial_heterodyne import SHSPortRegion, SpatialHeterodyneOptics
 from ..products import Channel
+from .base import Instrument, Reconstruction
 
 if TYPE_CHECKING:
     from orsia_foundations.curves import SpectralCurve

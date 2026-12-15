@@ -1,6 +1,6 @@
 # Orsia Inverse
 
-Before collecting data, check which parameter changes a proposed instrument can distinguish. Once you have measurements, use the same sensitivities and noise model to estimate the parameters. Start with [selected reads or pixels](../orsia-observations/README.md#band-placement-resampling-and-selection) and keep their order in every prediction and on both axes of the covariance.
+Before collecting data, check which parameter changes a proposed instrument can distinguish. Once you have measurements, use the same sensitivities and noise model to estimate the parameters. Start with [selected Level 1B components](../orsia-instrument/selection.md#select-level-1b-components) and keep their order in every prediction and on both axes of the covariance.
 
 ## Can two bands separate reflection from absorption?
 

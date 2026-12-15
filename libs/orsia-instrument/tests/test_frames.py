@@ -23,10 +23,15 @@ from orsia_instrument import (
     IdealPointImage,
     OpticalFilter,
 )
-from orsia_instrument.calibration import RadiometricCalibration
-from orsia_instrument.frames import FrameAcquisition, FrameImager, FrameTelemetry
-from orsia_instrument.readout import ReadoutLaw
-from orsia_instrument.reads import DetectorReads, MeasurementStatus, ReadFlag, ReadSensitivity
+from orsia_instrument.acquisition.reads import (
+    DetectorReads,
+    MeasurementStatus,
+    ReadFlag,
+    ReadSensitivity,
+)
+from orsia_instrument.imaging.frames import FrameAcquisition, FrameImager, FrameTelemetry
+from orsia_instrument.level1.calibration import RadiometricCalibration
+from orsia_instrument.simulation.readout import ReadoutLaw
 
 INTERVAL = TimeInterval(datetime(2026, 1, 1, tzinfo=UTC), 0, 0.02)
 A = OpticalFilter(1.0, band_id="clear")

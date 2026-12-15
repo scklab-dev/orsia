@@ -11,7 +11,7 @@ import numpy as np
 from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.precision import require_float_dtype
 
-from ..components import FocalPlaneArray
+from ..camera.components import FocalPlaneArray
 from .model import (
     OpticalOutputPorts,
     PixelOpticalSupport,
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from orsia_foundations.precision import Float, FloatArray, FloatDType
     from orsia_foundations.time import TimeInterval
 
-    from ..components import DetectorPlacement, EntranceOptics
+    from ..camera.components import DetectorPlacement, EntranceOptics
     from .model import OpticalInstrument
 
 

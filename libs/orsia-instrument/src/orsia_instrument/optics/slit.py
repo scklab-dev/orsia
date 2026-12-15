@@ -12,15 +12,15 @@ from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.precision import Float, FloatArray, FloatDType, require_float_dtype
 from orsia_foundations.time import TimeInterval
 
-from ..components import (
+from ..camera.components import (
     DetectorPlacement,
     EntranceOptics,
     FocalPlaneArray,
     require_spectral_fraction,
     spectral_fraction,
 )
-from ..projection import active_rectangle_m
-from ..psf import GaussianPSF, IdealPointImage, gaussian_pixel_fraction, image_transitions
+from ..camera.projection import active_rectangle_m
+from ..camera.psf import GaussianPSF, IdealPointImage, gaussian_pixel_fraction, image_transitions
 from .model import (
     FieldWindow,
     PixelOpticalSupport,

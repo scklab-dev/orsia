@@ -7,10 +7,8 @@ import numpy as np
 import pytest
 from instrument_acquisition_support import finite_band_camera
 
-from orsia_foundations.covariance import Covariance
 from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
-from orsia_foundations.measurement import MeasurementSpace
 from orsia_foundations.pose import EarthFrame
 from orsia_foundations.radiometry import (
     PredictionStatus,
@@ -36,11 +34,16 @@ from orsia_instrument import (
     lorentzian_transmission,
     regular_frames,
 )
-from orsia_instrument.acquisition import ExpectedCharge, SpectralTimeline
-from orsia_instrument.measure import MeasurementErrors, project_errors
-from orsia_instrument.placement import ImagePlacement
-from orsia_instrument.reads import ReadSensitivity
-from orsia_observations.coaddition import coadd_coefficients
+from orsia_instrument.acquisition.reads import MeasurementStatus, ReadSensitivity
+from orsia_instrument.errors import JointErrors
+from orsia_instrument.selection import (
+    ComponentSelection,
+    PlannedComponent,
+    PlannedMeasurement,
+    SelectionRules,
+    select_components,
+)
+from orsia_instrument.simulation.prediction import ExpectedCharge, SpectralTimeline
 
 _EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 _TIME_RULE = {"time_samples_per_exposure": 1}
@@ -415,7 +418,7 @@ def strip():
     return acquisition.prepare_spectral_response(grid), acquisition
 
 
-def test_ten_band_coaddition_shares_admission_and_weights(strip):
+def test_ten_band_preflight_keeps_separate_passes_and_correlated_noise(strip):
     response, acquisition = strip
     grid = response.grid
     flat = np.ones(response.coefficients.shape, dtype=np.float64)
@@ -441,47 +444,34 @@ def test_ten_band_coaddition_shares_admission_and_weights(strip):
     np.testing.assert_allclose(response.charge_jacobian(derivatives) / scale[:, None], jac)
     np.testing.assert_allclose(jac[:, 0], -1, rtol=2e-12)
 
-    # Same coefficients for the ratio of sums, the Jacobian and correlated errors.
-    placement = ImagePlacement((1, 10))
-    admitted = np.ones((1, 10), dtype=np.bool_)
-    partial = admitted.copy()
-    partial[0, 5] = False
+    np.testing.assert_allclose(radiance, charges / scale)
+    plus, _ = response.radiance(density + 1e-4 * derivatives[:, :, 1], sensitivity)
+    minus, _ = response.radiance(density - 1e-4 * derivatives[:, :, 1], sensitivity)
+    passes = tuple(
+        PlannedMeasurement(
+            (0,),
+            cycle,
+            tuple(
+                PlannedComponent(
+                    str(i),
+                    MeasurementStatus.MISSING_READ if cycle and i == 5 else MeasurementStatus.VALID,
+                )
+                for i in range(10)
+            ),
+            True,
+        )
+        for cycle in (0.0, 1.0)
+    )
+    choice = select_components(passes, rules=SelectionRules(labels=frozenset({"1", "5"})))
+    assert isinstance(choice, ComponentSelection)
+    expected = [1, 5, 11]
+    np.testing.assert_array_equal(choice.positions, expected)
+    np.testing.assert_allclose(
+        choice.select_jacobian(jac)[:, 1], (plus[expected] - minus[expected]) / 2e-4, atol=1e-11
+    )
     x = np.arange(20, dtype=np.float64) / 10
     covariance = np.eye(20, dtype=np.float64) + x[:, None] * x[None, :]
     bias = np.linspace(-1, 1, 20, dtype=np.float64)
-
-    def provider(indices):
-        return Covariance.from_matrix(covariance[np.ix_(indices, indices)])
-
-    errors = MeasurementErrors(sensitivity.space, bias, provider)
-    output = MeasurementSpace(("band",), (10,), sensitivity.quantity, sensitivity.unit)
-    for mask in (admitted, partial):
-        weights = coadd_coefficients(
-            placement, [(admitted, scale[:10][None, :]), (mask, scale[10:][None, :])], slice(0, 1)
-        )
-        actual = radiance.copy()
-        actual[10:][~mask[0]] = np.nan
-        reference = (charges[:10] + np.where(mask[0], charges[10:], 0)) / (
-            scale[:10] + np.where(mask[0], scale[10:], 0)
-        )
-        combined = weights @ actual
-        np.testing.assert_allclose(combined, reference, rtol=2e-12)
-        if mask is partial:
-            assert combined[5] == radiance[5]
-            assert combined[5] != (charges[5] + charges[15]) / (scale[5] + scale[15])
-        plus, _ = response.radiance(density + 1e-4 * derivatives[:, :, 1], sensitivity)
-        minus, _ = response.radiance(density - 1e-4 * derivatives[:, :, 1], sensitivity)
-        np.testing.assert_allclose(
-            weights @ jac[:, 1], (weights @ plus - weights @ minus) / 2e-4, atol=1e-11
-        )
-        projected = project_errors(errors, output, weights)
-        assert projected is not None and projected.covariance_provider is not None
-        assert projected.signed_bias is not None
-        projected_covariance = projected.covariance_provider(np.arange(10, dtype=np.intp))
-        assert projected_covariance is not None
-        dense = weights.toarray()
-        np.testing.assert_allclose(projected.signed_bias, dense @ bias)
-        np.testing.assert_allclose(
-            projected_covariance.to_dense(max_bytes=800),
-            dense @ covariance @ dense.T,
-        )
+    noise = choice.select_errors(JointErrors(bias, covariance))
+    np.testing.assert_array_equal(noise.bias, bias[expected])
+    np.testing.assert_array_equal(noise.covariance, covariance[np.ix_(expected, expected)])

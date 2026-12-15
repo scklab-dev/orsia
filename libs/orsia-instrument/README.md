@@ -2,6 +2,8 @@
 
 Use `orsia-instrument` to turn detector readings into radiances. You can start with **recorded telemetry** or **simulate an acquisition** from a scene. Once you have Level 0 (L0), both paths use the same instrument and the same processing steps.
 
+Use [`orsia_instrument.selection`](selection.md) to select components from a Level 1B product for retrieval. Before acquisition, you can [apply the same rules to planned components](selection.md#predict-performance-before-acquisition) to select the corresponding Jacobian rows and errors.
+
 ## Process an acquisition
 
 Choose an [instrument](#delivered-measurements) and keep the acquisition plan that specifies which pixels to read and when. Each step returns a [product](src/orsia_instrument/products.py) in memory.
@@ -38,7 +40,7 @@ from orsia_instrument import (
     gaussian_transmission,
 )
 from orsia_instrument.instruments import DetectorCalibration, FixedFilterImager
-from orsia_instrument.readout import ReadoutLaw
+from orsia_instrument.simulation.readout import ReadoutLaw
 
 epoch = datetime(2026, 1, 1, tzinfo=UTC)
 interval = TimeInterval(epoch, 0, 0.01)
@@ -101,18 +103,18 @@ assert l0.reads.received[0] and l0.reads.flags[0] == 0
 print(l0.reads.dn)  # [1283]
 ```
 
-By default, `simulate_l0` uses the mean charge without random draws. It still applies the full-well limit, rounds to integer DN and clips to the converter range. To [simulate noise](#variation-in-raw-pixel-values), select photon shot noise, dark shot noise, independent or correlated read noise, or pointing jitter with [`AcquisitionNoise`](src/orsia_instrument/readout.py). Pass the selection as `noise` and a NumPy random generator as `rng` to `simulate_l0`.
+By default, `simulate_l0` uses the mean charge without random draws. It still applies the full-well limit, rounds to integer DN and clips to the converter range. To [simulate noise](#variation-in-raw-pixel-values), select photon shot noise, dark shot noise, independent or correlated read noise, or pointing jitter with [`AcquisitionNoise`](src/orsia_instrument/simulation/readout.py). Pass the selection as `noise` and a NumPy random generator as `rng` to `simulate_l0`.
 
 For optical background, set `instrument.thermal_model` and pass `temperatures` to `simulate_l0` for each acquisition. When using `ImagerThermalModel`, the simulation uses the current instrument’s camera. `instrument.straylight` adds mean photoelectrons before `instrument.optical_coupling` redistributes the increments. `FocalPlaneArray.electronic_coupling` acts on the accumulated charge after well saturation and read noise, before conversion to DN. Each coupling receives the full schedule and a `float64` vector in read order and returns a vector on the same axis.
 
-**From recorded telemetry.** If your decoder already returns `L0`, go directly to [L1A](#create-l1a). Otherwise, wrap the decoded [detector reads](src/orsia_instrument/reads.py) and optical states as shown below.
+**From recorded telemetry.** If your decoder already returns `L0`, go directly to [L1A](#create-l1a). Otherwise, wrap the decoded [detector reads](src/orsia_instrument/acquisition/reads.py) and optical states as shown below.
 
 <details>
 <summary>Construct L0 from the same 1283 DN read instead of simulating it</summary>
 
 ```python
+from orsia_instrument.acquisition.reads import DetectorReads
 from orsia_instrument.products import L0
-from orsia_instrument.reads import DetectorReads
 
 reads = DetectorReads(
     timing=plan.resolve(),
@@ -168,7 +170,7 @@ print(component.label, round(component.value, 8), l1b.unit)
 
 The sensitivity is about 127,321.55 electrons per unit spectral radiance. Dividing 2,546 electrons by this sensitivity gives **0.01999662 W m⁻² sr⁻¹ nm⁻¹**. Rounding to integer DN at L0 accounts for the small difference from the input of 0.02. In the simulation, `instrument.predict(l1b, scene)` gives the unrounded prediction using the optical response and signed weights retained in L1B.
 
-`l1b.values` and `l1b.status` are one-dimensional arrays in measurement order, then component order. Missing components keep their place with a `NaN` value. Use `measurement.complete` when you need every component and sufficient common coverage. `measurement.cycle_closed` only tells you whether `through_s` has reached the last scheduled contribution. [Observations](../orsia-observations/README.md#select-level-1b-components) can select valid components of an incomplete measurement.
+`l1b.values` and `l1b.status` are one-dimensional arrays in measurement order, then component order. Missing components keep their place with a `NaN` value. Use `measurement.complete` when you need every component and sufficient common coverage. `measurement.cycle_closed` only tells you whether `through_s` has reached the last scheduled contribution. You can [select valid components](selection.md#select-level-1b-components) from an incomplete measurement.
 
 ### Reprocess an acquisition
 
@@ -179,7 +181,7 @@ Keep the camera, poses and calibration laws fixed while using a product. To stud
 
 ### Delivered measurements
 
-All [instruments](src/orsia_instrument/instruments/__init__.py) implement the same [processing methods](src/orsia_instrument/instrument.py). The instrument determines which samples contribute to each measurement and what its components represent.
+All [instruments](src/orsia_instrument/instruments/__init__.py) implement the same [processing methods](src/orsia_instrument/instruments/base.py). The instrument determines which samples contribute to each measurement and what its components represent.
 
 For regular frames, set `exposure_s` and optionally `period_s`. For a [ground-step scan](#plan-a-scan) with a filter imager or slit spectrometer, omit both and pass the predicted `pose_track` and `along_track_gsd_m` to `plan_acquisition`.
 
@@ -209,15 +211,17 @@ For `PartiallySampledInterferometer`, supply one `PSIBand` per detector region i
 
 ### Joint errors
 
-[`DetectorNoise`](src/orsia_instrument/correction.py) estimates shot and read noise from the received counts and the calibration. Shared charge and reused dark references contribute covariance. Changing the estimator leaves sample values unchanged. Without an estimator the detector errors are unknown.
+[`DetectorNoise`](src/orsia_instrument/level1/correction.py) estimates shot and read noise from the received counts and the calibration. Shared charge and reused dark references contribute covariance. Changing the estimator leaves sample values unchanged. Without an estimator the detector errors are unknown.
 
 [`JointErrors`](src/orsia_instrument/errors.py) stores signed bias in signal units and residual covariance in squared units. Use the `errors` callbacks on `DetectorCalibration` and `SpectralResponses` for additional characterized errors in sample and component order, respectively. Give shared standardized perturbations the same source name across both levels. Their signed effects add before forming the covariance. Coordinate effects use keys with the coordinate name, unit and frame. Supply `coordinate_bias` on these support axes. For integrated radiances, `SpectralResponses.scale_errors` accepts the joint errors of the absolute scales in mapping order. For each radiance `B` with scale `K`, the derivative `-B / K` propagates these errors across all components using that scale. Supply other effects of navigation or registration on radiance when known. The fixed-weight propagation alone does not estimate them. `None` denotes an unknown residual covariance and NaN denotes an unknown entry.
+
+Use `JointErrors.select(positions)` to restrict the signal axis to distinct indices in request order. The result preserves coordinate support and the dense or sparse representation of the residual.
 
 ## Produce Level 1B frames
 
 Use this separate interface if you need one image stack per fixed-filter band. It processes `FrameTelemetry` directly into frames. For separate L0, L1A and L1B products, use [the instrument methods](#process-an-acquisition).
 
-[`FrameImager`](src/orsia_instrument/frames.py) in `orsia_instrument.frames` defines the measurement mode for a single detector with `FixedFilterOptics`. Give each `OpticalFilter` a distinct `band_id`. Reuse the same filter object wherever that band recurs in a mosaic. The filter mounted over a pixel determines both its simulated transmission and its output band.
+[`FrameImager`](src/orsia_instrument/imaging/frames.py) in `orsia_instrument.imaging.frames` defines the measurement mode for a single detector with `FixedFilterOptics`. Give each `OpticalFilter` a distinct `band_id`. Reuse the same filter object wherever that band recurs in a mosaic. The filter mounted over a pixel determines both its simulated transmission and its output band.
 
 Configure the camera, exposure duration and optional frame period once. Each frame has one simultaneous reset and one read per selected pixel with the shutter open. By default the mode reads the full detector. A mode with a sparse readout supplies a deterministic `pixels(frame)` rule. `instrument.schedule(interval)` returns the complete read axis for the UTC interval and rejects an empty acquisition.
 
@@ -227,7 +231,7 @@ Configure the camera, exposure duration and optional frame period once. Each fra
 
 Each `band = l1b.bands[band_id]` contains the smallest detector rectangle enclosing that band’s scheduled pixels across the acquisition. Each frame uses that same rectangle. The image stacks the rectangles vertically in `l1b.frame_numbers` order. A scheduled pixel contributes its own radiance with unit weight. A lost read keeps its time and position with status `MISSING_READ`. Unscheduled cells and other filters inside the rectangle have status `UNPLACED`. Both kinds of gaps contain `NaN`. The mode preserves separate exposures because adjacent frames can cover different ground.
 
-`band.placement.grid` holds WGS84 centres in degrees. A missing ground intersection leaves a pair of `NaN` coordinates without changing radiometric admission. `band.placement.footprints` holds the optional contours. `l1b.native`, `l1b.read_band_ids`, `l1b.centers` and `l1b.footprints` follow the complete read axis. For each admitted cell, `band.read_projection` identifies its source and coefficient. The response, signed bias and available covariance follow the same placement. [Observations](../orsia-observations/README.md) can then align products, combine repeated measurements and select values for retrieval.
+`band.placement.grid` holds WGS84 centres in degrees. A missing ground intersection leaves a pair of `NaN` coordinates without changing radiometric admission. `band.placement.footprints` holds the optional contours. `l1b.native`, `l1b.read_band_ids`, `l1b.centers` and `l1b.footprints` follow the complete read axis. For each admitted cell, `band.read_projection` identifies its source and coefficient. The response, signed bias and available covariance follow the same placement. For [component selection](selection.md#select-level-1b-components), use the separate `L1B` product.
 
 ## Compare instrument designs
 
@@ -251,7 +255,7 @@ Suppose the only sources of noise are photon noise and read noise of 3 electrons
 <details>
 <summary>Estimate the noise from the mean counts in the table</summary>
 
-The [readout model](src/orsia_instrument/readout.py) draws the number of photoelectrons from a Poisson distribution, so its variance equals the mean count. Each read adds independent noise with a standard deviation of 3 electrons. This estimate neglects dark current, optical background, saturation and digitisation.
+The [readout model](src/orsia_instrument/simulation/readout.py) draws the number of photoelectrons from a Poisson distribution, so its variance equals the mean count. Each read adds independent noise with a standard deviation of 3 electrons. This estimate neglects dark current, optical background, saturation and digitisation.
 
 Both exposures contribute noise. Their variances add when we subtract the counts, so the standard deviation of the difference is `sqrt(original + with_absorption + 2 * 3²)` electrons. Dividing the loss by that standard deviation gives `1376 / 148 ≈ 9` for the wide filter and `896 / 59 ≈ 15` for the mosaic band.
 
@@ -345,8 +349,8 @@ from datetime import UTC, datetime
 import numpy as np
 from orsia_foundations.time import TimeInterval
 from orsia_instrument import AcquisitionPlan, Detector, regular_frames
-from orsia_instrument.calibration import RadiometricCalibration, calibrate
-from orsia_instrument.reads import DetectorReads, ReadSensitivity
+from orsia_instrument.acquisition.reads import DetectorReads, ReadSensitivity
+from orsia_instrument.level1.calibration import RadiometricCalibration, calibrate
 
 epoch = datetime(2026, 1, 1, tzinfo=UTC)
 detector = Detector("chip", (1, 3), (10e-6, 10e-6), quantum_efficiency=0.8)
@@ -379,7 +383,7 @@ The two zeros occur at different stages. The zero in `raw.dn[1]` holds the place
 
 For the first pixel, subtracting the 10 DN offset and multiplying by 2 electrons per DN gives 200 signal electrons. The sensitivity is 10,000 electrons per radiance unit, so the radiance is `200 / 10000 = 0.02` W m⁻² sr⁻¹ nm⁻¹. With a flat reference spectrum per nm, this is the constant spectral radiance that would produce the same signal through the band.
 
-When dark current or warm optics also contribute charge, [calibration](src/orsia_instrument/calibration.py) subtracts their estimated contributions before dividing by sensitivity:
+When dark current or warm optics also contribute charge, [calibration](src/orsia_instrument/level1/calibration.py) subtracts their estimated contributions before dividing by sensitivity:
 
 ```text
 signal_e = (dn - offset_dn) * gain_e_per_dn - dark_charge_e - optical_background_e
@@ -398,11 +402,23 @@ For a `FilterBasedImager`, omit `wavelength_nm`. For `SlitOptics`, dispersion sh
 
 Pass the projection as `detector` to `detector_to_ground` in [Orsia Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time). Geometry uses the pose to trace the ray to the surface.
 
-That point locates the nominal ray at one instant. During a scan, the camera moves while the shutter is open, and each pixel receives light from a range of directions. To see whether two bands observed the same area, compare their [ground footprints](../orsia-observations/README.md#check-coverage-of-a-ground-line).
+That point locates the nominal ray at one instant. During a scan, the camera moves while the shutter is open, and each pixel receives light from a range of directions. To see whether two bands observed the same area, compare their [ground footprints](selection.md#check-coverage-of-a-ground-line).
 
 The [frame mode](#produce-level-1b-frames) places the radiance and geometry together and retains the validity mask.
 
 ## Reference
+
+### Import instrument modules
+
+Import camera components and common scheduling types from `orsia_instrument`. Import `Instrument` and the [configured instruments](#delivered-measurements) from `orsia_instrument.instruments`. For individual operations, use the module paths below relative to `orsia_instrument`.
+
+| Task | Modules |
+| --- | --- |
+| Plan a scan and interpret detector reads | `acquisition.planning`, `acquisition.scheduling`, `acquisition.reads`, `acquisition.spectra` |
+| Predict charge and response or simulate raw counts | `simulation.prediction`, `simulation.thermal`, `simulation.readout` |
+| Correct and calibrate detector data | `level1.correction`, `level1.calibration` |
+| Acquire frames and assemble bands | `imaging.frames`, `imaging.placement`, `imaging.bands` |
+| Work with products, responses, errors and component selections | `products`, `measure`, `errors`, `selection` |
 
 ### Choose a spectral model
 
@@ -419,7 +435,7 @@ For optical calculations alone, `GenericCamera` combines the entrance optics, an
 | One or two complementary images | [`TwoBeamOptics`](src/orsia_instrument/optics/two_beam.py) | Optical path difference controls the fraction of light in each output. |
 | Several optical paths observed simultaneously or in sequence | [`MultiChannelOptics`](src/orsia_instrument/optics/multi_channel.py) | Channels share the pupil and occupy separate detector regions. Each channel can have its own modulation. |
 
-The [camera interface](src/orsia_instrument/camera.py) describes the response arrays and detector selection. When configuring the [detector layout](src/orsia_instrument/components.py), distinguish the pixel pitch from the active area. Light that falls in a gap is already lost. Including that loss in the point spread function or quantum efficiency would count it twice.
+The [camera interface](src/orsia_instrument/camera/model.py) describes the response arrays and detector selection. When configuring the [detector layout](src/orsia_instrument/camera/components.py), distinguish the pixel pitch from the active area. Light that falls in a gap is already lost. Including that loss in the point spread function or quantum efficiency would count it twice.
 
 For a custom model, [`OpticalInstrument`](src/orsia_instrument/optics/model.py) defines how to declare the directions and wavelengths that can contribute and the fraction of photons that reach the active area before conversion. Missing optical characterisation must remain distinguishable from zero transmission.
 
@@ -429,11 +445,11 @@ For a custom model, [`OpticalInstrument`](src/orsia_instrument/optics/model.py) 
 
 A reset starts a new accumulation of charge. A shutter opening determines when scene light can contribute. A read samples the accumulated charge. If you read the same pixel twice without a reset, the second read includes the earlier charge even if the first measurement never arrived.
 
-[Scheduling](src/orsia_instrument/scheduling.py) covers regular frames, staggered rows, repeated reads and shutter windows. `regular_frames` schedules one read per selected pixel at the end of each complete exposure. `AcquisitionPlan.resolve()` matches those intervals to the shutter openings. For a moving camera, you can also [plan a scan](#plan-a-scan) from the pose and desired ground sampling distances.
+[Scheduling](src/orsia_instrument/acquisition/scheduling.py) covers regular frames, staggered rows, repeated reads and shutter windows. `regular_frames` schedules one read per selected pixel at the end of each complete exposure. `AcquisitionPlan.resolve()` matches those intervals to the shutter openings. For a moving camera, you can also [plan a scan](#plan-a-scan) from the pose and desired ground sampling distances.
 
 ### Plan a scan
 
-[`orsia_instrument.planning.plan_scan`](src/orsia_instrument/planning.py) returns an `AcquisitionPlan` for a single-detector `GenericCamera` with a `FilterBasedImager` or `SlitOptics`. Other optical models raise `TypeError`. Supply a smooth Earth-fixed (ITRF) `pose_track` and the nominal ground sampling distances (GSDs) in metres. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
+[`orsia_instrument.acquisition.planning.plan_scan`](src/orsia_instrument/acquisition/planning.py) returns an `AcquisitionPlan` for a single-detector `GenericCamera` with a `FilterBasedImager` or `SlitOptics`. Other optical models raise `TypeError`. Supply a smooth Earth-fixed (ITRF) `pose_track` and the nominal ground sampling distances (GSDs) in metres. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
 
 At the scan midpoint, [Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time) estimates the pupil height `h` in metres and the speed `v` of the nadir point on WGS84 in m/s. Both must be positive. The planner uses these values throughout the scan.
 
@@ -442,11 +458,11 @@ At the scan midpoint, [Geometry](../orsia-geometry/README.md#geolocation-at-a-kn
 
 The first exposure starts at the beginning of the interval. `regular_frames` schedules one read per selected pixel at the end of each complete exposure with the shutter open. The `pixels` argument follows `regular_frames` and defaults to the full detector. If no exposure fits, the plan contains no reads.
 
-Call `plan.resolve()` to get the schedule. To configure `FrameImager` directly from the same ground distances, use `orsia_instrument.planning.scan_cadence` to obtain the exposure duration and frame period in seconds. Pointing changes at fixed pupil positions leave it unchanged. To find the actual ground spacing and coverage, geolocate the reads with the acquisition poses and terrain.
+Call `plan.resolve()` to get the schedule. To configure `FrameImager` directly from the same ground distances, use `orsia_instrument.acquisition.planning.scan_cadence` to obtain the exposure duration and frame period in seconds. Pointing changes at fixed pupil positions leave it unchanged. To find the actual ground spacing and coverage, geolocate the reads with the acquisition poses and terrain.
 
 ### Calculate the difference between interferometer ports
 
-For interferometers, `orsia_instrument.spectra` supplies lower-level processing operations. The frame mode does not produce interferometer Level 1B products. Specify the ordered arms, phase offsets and physical port roles. `signed_opd_m` is the optical path of the first arm minus that of the second, in metres. For a spatial heterodyne spectrometer, `fringe_position_m` is the signed position from the port centre in grating-plane metres. `littrow_wavenumber_m_inv` is the vacuum Littrow reference in inverse metres. `SpatialHeterodyneOptics.fringe_pixel` gives the centre and width used by the response.
+For interferometers, `orsia_instrument.acquisition.spectra` supplies lower-level processing operations. The frame mode does not produce interferometer Level 1B products. Specify the ordered arms, phase offsets and physical port roles. `signed_opd_m` is the optical path of the first arm minus that of the second, in metres. For a spatial heterodyne spectrometer, `fringe_position_m` is the signed position from the port centre in grating-plane metres. `littrow_wavenumber_m_inv` is the vacuum Littrow reference in inverse metres. `SpatialHeterodyneOptics.fringe_pixel` gives the centre and width used by the response.
 
 Give `port_difference_weights` explicit pairs of original read positions for the same optical sample. The port roles determine the sign: **positive port minus negative port**, regardless of storage order. Known roles must be complementary and refer to the same ordered arms. A missing or invalid read or an unknown port role leaves the pair without an output row.
 
@@ -456,11 +472,11 @@ The function returns sparse coefficients and the original positions of the retai
 
 For a spatially varying [scene](../orsia-scene/README.md), the acquisition traces rays from the entrance pupil at different times. The pose supplies the pupil position and orientation in the International Terrestrial Reference Frame (ITRF). Use the schedule’s UTC epoch and the pose for the camera’s mount.
 
-A single sample at the centre of a pixel can miss a boundary that crosses the pixel during exposure. Near a boundary, start with the default integrated sampling. Increase the time sampling and refine the angular sampling separately to check how each affects the signal. The [acquisition interface](src/orsia_instrument/acquisition.py) describes when you can use `sampling="midpoint"` to reduce scene evaluations.
+A single sample at the centre of a pixel can miss a boundary that crosses the pixel during exposure. Near a boundary, start with the default integrated sampling. Increase the time sampling and refine the angular sampling separately to check how each affects the signal. The [charge prediction interface](src/orsia_instrument/simulation/prediction.py) describes when you can use `sampling="midpoint"` to reduce scene evaluations.
 
 ### Compare predicted and measured radiance
 
-The [raw reads and sensitivity](src/orsia_instrument/reads.py) must share the same `ReadSchedule` object. Calibration must cover the whole interval from reset to read.
+The [raw reads and sensitivity](src/orsia_instrument/acquisition/reads.py) must share the same `ReadSchedule` object. Calibration must cover the whole interval from reset to read.
 
 For predictions, `acquisition.read_response(sensitivity).predict(scene)` divides the mean scene charge by the sensitivity for each read. Reuse the measurement schedule and sensitivity, then compare radiances only where both results are valid.
 
@@ -470,12 +486,12 @@ For a simulated calibration, the charge from a unit reference spectrum gives the
 
 When the spectrum is the same along all rays, `acquisition.prepare_spectral_response(grid)` computes the integration weights once. Each read includes all charge since reset, so its spectrum must represent that whole interval. If the spectrum changes during the interval, a `SpectralTimeline` lets you predict charge across those changes.
 
-For spectra that are constant over each accumulation, the [prepared response](src/orsia_instrument/acquisition.py) provides `radiance` and `radiance_jacobian` for a fixed sensitivity. The timeline option predicts charge only. Prepare a new response when the optics, timing, spectral grid or times of spectral changes differ.
+For spectra that are constant over each accumulation, the [prepared response](src/orsia_instrument/simulation/prediction.py) provides `radiance` and `radiance_jacobian` for a fixed sensitivity. The timeline option predicts charge only. Prepare a new response when the optics, timing, spectral grid or times of spectral changes differ.
 
 ### Optical background and calibration errors
 
-Warm optics can contribute electrons even when the scene is dark. The [thermal models](src/orsia_instrument/thermal.py) calculate this background from component emission or tabulated rates. `simulate_reads` includes it when you supply `thermal_model` and `temperatures`. For correction, set `RadiometricCalibration.thermal_model` and pass the estimated temperatures to `calibrate`.
+Warm optics can contribute electrons even when the scene is dark. The [thermal models](src/orsia_instrument/simulation/thermal.py) calculate this background from component emission or tabulated rates. `simulate_reads` includes it when you supply `thermal_model` and `temperatures`. For correction, set `RadiometricCalibration.thermal_model` and pass the estimated temperatures to `calibrate`.
 
 Subtracting the mean background leaves its shot noise in the measurement. Two reads of the same pixel after the same reset share the background charge accumulated through the earlier read. Their covariance from this source equals that mean charge divided by the product of the two sensitivities. Different pixels or resets share none of this noise.
 
-In the [calibration error model](src/orsia_instrument/calibration.py), `background.radiance_covariance(sensitivity, positions)` gives this contribution in squared radiance units. The positions are the indices of the valid reads you want to compare in the original schedule. Specify each index once, in the order you want for the covariance matrix.
+In the [calibration error model](src/orsia_instrument/level1/calibration.py), `background.radiance_covariance(sensitivity, positions)` gives this contribution in squared radiance units. The positions are the indices of the valid reads you want to compare in the original schedule. Specify each index once, in the order you want for the covariance matrix.

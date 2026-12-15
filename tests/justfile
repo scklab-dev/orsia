@@ -14,7 +14,6 @@ test workers="4":
     uv run --locked --all-packages coverage report --include='libs/orsia-dispersion/src/*'
     uv run --locked --all-packages coverage report --include='libs/orsia-instrument/src/*'
     uv run --locked --all-packages coverage report --include='libs/orsia-inverse/src/*'
-    uv run --locked --all-packages coverage report --include='libs/orsia-observations/src/*'
     uv run --locked --all-packages coverage report --include='libs/orsia-registration/src/*'
     uv run --locked --all-packages coverage report --include='libs/orsia-radiative/src/*'
     uv run --locked --all-packages coverage report --include='libs/orsia-scene/src/*'

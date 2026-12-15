@@ -10,8 +10,8 @@ import numpy as np
 from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.precision import Float, FloatArray
 
-from ..components import require_spectral_fraction
-from ..psf import GaussianPSF, normal_interval_masses
+from ..camera.components import require_spectral_fraction
+from ..camera.psf import GaussianPSF, normal_interval_masses
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

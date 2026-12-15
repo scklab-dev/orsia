@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from orsia_foundations.precision import Float, FloatArray
 
-    from ..components import EntranceOptics, FocalPlaneArray
+    from ..camera.components import EntranceOptics, FocalPlaneArray
     from .filter_based import RegisteredFootprint
 
 

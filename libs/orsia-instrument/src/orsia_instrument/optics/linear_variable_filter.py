@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..camera.psf import GaussianPSF, OpticalPSF
 from ..filters.linear_variable import LinearVariableFilter
-from ..psf import GaussianPSF, OpticalPSF
 from .filter_based import FilterBasedImager
 from .model import (
     PixelOpticalSupport,
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from orsia_foundations.curves import SpectralCurve
     from orsia_foundations.precision import Float, FloatArray, FloatDType
 
-    from ..components import EntranceOptics, FocalPlaneArray
+    from ..camera.components import EntranceOptics, FocalPlaneArray
     from .filter_based import RegisteredFootprint
     from .model import FieldWindow, SpectralKnots
 

@@ -24,7 +24,7 @@ from orsia_instrument import (
     detector_projection,
     optical_response,
 )
-from orsia_instrument.psf import gaussian_pixel_fraction
+from orsia_instrument.camera.psf import gaussian_pixel_fraction
 
 EPOCH = datetime(2025, 1, 1, tzinfo=UTC)
 NM = SpectralCoordinate.WAVELENGTH_NM

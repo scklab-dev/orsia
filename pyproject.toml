@@ -17,7 +17,7 @@ CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS = "-C link-arg=-undefined -C link-ar
 CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS = "-C link-arg=-undefined -C link-arg=dynamic_lookup"
 
 [tool.uv.workspace]
-members = ["libs/orsia-foundations", "libs/orsia-atmosphere", "libs/orsia-data", "libs/orsia-geometry", "libs/orsia-dispersion", "libs/orsia-instrument", "libs/orsia-inverse", "libs/orsia-observations", "libs/orsia-radiative", "libs/orsia-registration", "libs/orsia-scene", "libs/orsia-spectroscopy"]
+members = ["libs/orsia-foundations", "libs/orsia-atmosphere", "libs/orsia-data", "libs/orsia-geometry", "libs/orsia-dispersion", "libs/orsia-instrument", "libs/orsia-inverse", "libs/orsia-radiative", "libs/orsia-registration", "libs/orsia-scene", "libs/orsia-spectroscopy"]
 
 [tool.uv.sources]
 orsia-data = { workspace = true }
@@ -64,12 +64,12 @@ extend-select = ["D100", "D101", "D102", "D103", "D104", "D200", "D201", "D202",
 [tool.pytest.ini_options]
 # Include the workspace scripts and shared test helpers.
 pythonpath = [".", "tests"]
-testpaths = ["tests", "libs/orsia-foundations/tests", "libs/orsia-atmosphere/tests", "libs/orsia-data/tests", "libs/orsia-geometry/tests", "libs/orsia-dispersion/tests", "libs/orsia-instrument/tests", "libs/orsia-inverse/tests", "libs/orsia-observations/tests", "libs/orsia-radiative/tests", "libs/orsia-registration/tests", "libs/orsia-scene/tests", "libs/orsia-spectroscopy/tests"]
+testpaths = ["tests", "libs/orsia-foundations/tests", "libs/orsia-atmosphere/tests", "libs/orsia-data/tests", "libs/orsia-geometry/tests", "libs/orsia-dispersion/tests", "libs/orsia-instrument/tests", "libs/orsia-inverse/tests", "libs/orsia-radiative/tests", "libs/orsia-registration/tests", "libs/orsia-scene/tests", "libs/orsia-spectroscopy/tests"]
 addopts = "-ra --cov --cov-config=pyproject.toml --cov-report=term-missing"
 
 [tool.coverage.run]
 branch = true
-source = ["libs/orsia-foundations/src", "libs/orsia-atmosphere/src", "libs/orsia-data/src", "libs/orsia-geometry/src", "libs/orsia-dispersion/src", "libs/orsia-instrument/src", "libs/orsia-inverse/src", "libs/orsia-observations/src", "libs/orsia-radiative/src", "libs/orsia-registration/src", "libs/orsia-scene/src", "libs/orsia-spectroscopy/src"]
+source = ["libs/orsia-foundations/src", "libs/orsia-atmosphere/src", "libs/orsia-data/src", "libs/orsia-geometry/src", "libs/orsia-dispersion/src", "libs/orsia-instrument/src", "libs/orsia-inverse/src", "libs/orsia-radiative/src", "libs/orsia-registration/src", "libs/orsia-scene/src", "libs/orsia-spectroscopy/src"]
 relative_files = true
 
 [tool.coverage.report]

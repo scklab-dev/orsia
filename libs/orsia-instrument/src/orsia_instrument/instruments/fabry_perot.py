@@ -4,18 +4,18 @@ from dataclasses import dataclass, field
 from math import atan, hypot
 from typing import TYPE_CHECKING, ClassVar
 
-from ..channels import focal_center
-from ..instrument import Instrument
+from ..level1.channels import focal_center
 from ..optics.fabry_perot import FabryPerotOptics
 from ..products import Channel
+from .base import Instrument
 
 if TYPE_CHECKING:
     from orsia_foundations.curves import SpectralCurve
     from orsia_foundations.precision import Float
 
+    from ..camera.psf import GaussianPSF, IdealPointImage, OpticalPSF
     from ..filters import FabryPerotFilter
-    from ..instrument import Swath
-    from ..psf import GaussianPSF, IdealPointImage, OpticalPSF
+    from .base import Swath
 
 
 @dataclass(frozen=True, slots=True, eq=False, kw_only=True)

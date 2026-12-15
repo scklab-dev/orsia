@@ -1,8 +1,8 @@
 """Configure complete instruments for recorded or simulated acquisitions."""
 
-from ..correction import DetectorCalibration, DetectorNoise
-from ..instrument import Instrument, Reconstruction, SpectralResponses, Swath
+from ..level1.correction import DetectorCalibration, DetectorNoise
 from ..optics.spatial_heterodyne import SHSPortRegion
+from .base import Instrument, Reconstruction, SpectralResponses, Swath
 from .fabry_perot import FabryPerotImager
 from .fixed_filter import FixedFilterImager, MosaicImager
 from .fourier_transform import FourierTransformSpectrometer

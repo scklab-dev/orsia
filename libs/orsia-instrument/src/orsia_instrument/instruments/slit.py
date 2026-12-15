@@ -3,11 +3,11 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ..channels import focal_center
-from ..instrument import Instrument
+from ..camera.psf import GaussianPSF, IdealPointImage
+from ..level1.channels import focal_center
 from ..optics.slit import SlitOptics
 from ..products import Channel
-from ..psf import GaussianPSF, IdealPointImage
+from .base import Instrument
 
 if TYPE_CHECKING:
     from orsia_foundations.curves import SpectralCurve

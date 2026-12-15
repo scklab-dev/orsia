@@ -32,6 +32,8 @@ from orsia_instrument import (
     ScheduledRead,
     SteppedOPD,
 )
+from orsia_instrument.acquisition.reads import MeasurementStatus as Status
+from orsia_instrument.acquisition.reads import ReadFlag
 from orsia_instrument.errors import ErrorSource, JointErrors
 from orsia_instrument.instruments import (
     DetectorCalibration,
@@ -51,9 +53,7 @@ from orsia_instrument.instruments import (
     SpectralResponses,
     Swath,
 )
-from orsia_instrument.readout import AcquisitionNoise, ReadoutLaw
-from orsia_instrument.reads import MeasurementStatus as Status
-from orsia_instrument.reads import ReadFlag
+from orsia_instrument.simulation.readout import AcquisitionNoise, ReadoutLaw
 
 SPAN = TimeInterval(datetime(2026, 1, 1, tzinfo=UTC), 0, 0.02)
 STOP = SpectralCurve(np.array([500, 510], dtype=np.float64), np.ones(2, dtype=np.float64))

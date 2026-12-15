@@ -11,15 +11,15 @@ from orsia_foundations.image import PixelAddress, PixelAddresses
 from orsia_foundations.measurement import MeasurementSpace
 from orsia_foundations.time import TimeInterval
 from orsia_foundations.timebase import OpticalWindows
-from orsia_instrument.calibration import RadiometricCalibration, calibrate
-from orsia_instrument.reads import (
+from orsia_instrument.acquisition.reads import (
     CalibratedReads,
     DetectorReads,
     MeasurementStatus,
     ReadFlag,
     ReadSensitivity,
 )
-from orsia_instrument.scheduling import ReadSchedule
+from orsia_instrument.acquisition.scheduling import ReadSchedule
+from orsia_instrument.level1.calibration import RadiometricCalibration, calibrate
 
 
 def schedule():

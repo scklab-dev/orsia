@@ -28,7 +28,8 @@ if TYPE_CHECKING:
     from orsia_foundations.indexing import Positions
     from orsia_foundations.measurement import MeasurementResponse, MeasurementSpace
     from orsia_foundations.radiometry import PupilRadiance
-    from orsia_instrument.reads import CalibratedReads
+
+    from .acquisition.reads import CalibratedReads
 
 
 type _Source = tuple[MeasurementSpace, MeasurementResponse | None]

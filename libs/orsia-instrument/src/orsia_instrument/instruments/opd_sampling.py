@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from ..channels import focal_center
+from ..level1.channels import focal_center
 from ..optics.two_beam import LinearOPD, SteppedOPD, StripOPD
 from ..products import Channel
 

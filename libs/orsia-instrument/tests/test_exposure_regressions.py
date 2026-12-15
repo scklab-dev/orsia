@@ -35,7 +35,7 @@ from orsia_instrument import (
     SlitOptics,
     gaussian_transmission,
 )
-from orsia_instrument.acquisition import SpectralTimeline
+from orsia_instrument.simulation.prediction import SpectralTimeline
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 FPA = Detector("single pixel", (1, 1), (1e-5, 1e-5), 1.0)

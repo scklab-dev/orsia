@@ -33,13 +33,26 @@ from orsia_geometry.remap.grids.affine import RasterGrid
 from orsia_geometry.sights import FootprintDiscretization, locate_footprints
 from orsia_geometry.terrain import Wgs84Terrain
 from orsia_instrument import InterferometerChannel, MultiChannelOptics, SteppedOPD
-from orsia_instrument.acquisition import SpectralTimeline
-from orsia_instrument.calibration import RadiometricCalibration, calibrate
-from orsia_instrument.camera import GenericCamera
-from orsia_instrument.components import Detector, DetectorPlacement, EntranceOptics, FocalPlaneArray
+from orsia_instrument.acquisition.reads import (
+    DetectorReads,
+    MeasurementStatus,
+    ReadFlag,
+    ReadSensitivity,
+)
+from orsia_instrument.acquisition.scheduling import ReadSchedule
+from orsia_instrument.acquisition.spectra import PhaseConventions, ReadSpectralMetadata
+from orsia_instrument.camera.components import (
+    Detector,
+    DetectorPlacement,
+    EntranceOptics,
+    FocalPlaneArray,
+)
+from orsia_instrument.camera.model import GenericCamera
+from orsia_instrument.camera.psf import IdealPointImage
 from orsia_instrument.filters.fabry_perot import FabryPerotFilter
 from orsia_instrument.filters.mosaic import FilterMosaic
 from orsia_instrument.filters.optical_filter import OpticalFilter, lorentzian_transmission
+from orsia_instrument.level1.calibration import RadiometricCalibration, calibrate
 from orsia_instrument.optics.fabry_perot import FabryPerotOptics
 from orsia_instrument.optics.fixed_filter import FixedFilterOptics
 from orsia_instrument.optics.model import FieldWindow, OpticalCoverageError
@@ -52,15 +65,11 @@ from orsia_instrument.optics.two_beam import (
     InterferometerOutputPort,
     TwoBeamOptics,
 )
-from orsia_instrument.psf import IdealPointImage
-from orsia_instrument.readout import ReadoutLaw, simulate_reads
-from orsia_instrument.reads import DetectorReads, MeasurementStatus, ReadFlag, ReadSensitivity
-from orsia_instrument.scheduling import ReadSchedule
-from orsia_instrument.spectra import PhaseConventions, ReadSpectralMetadata
+from orsia_instrument.simulation.prediction import SpectralTimeline
+from orsia_instrument.simulation.readout import ReadoutLaw, simulate_reads
 from orsia_inverse.fit import FitSolution, fit_state
 from orsia_inverse.information import LocalInformation, local_information
 from orsia_inverse.model import StateParameter
-from orsia_observations.selection import MeasurementSelection, select_measurements
 from orsia_scene.raster import raster_radiance
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
@@ -605,9 +614,8 @@ def test_response_attachment_requires_the_calibrated_axis_and_normalization():
             replace(measured, response=model(wrong))
 
     joined = replace(measured, response=model(scale))
-    selected = select_measurements(joined, [1, 0])
-    assert isinstance(selected, MeasurementSelection) and selected.response is not None
-    values, status = selected.response.predict(LinearField())
+    assert joined.response is not None
+    values, status = joined.response.predict(LinearField(), [1, 0])
     reference = predict(t, LinearField(), instrument=c).electrons
     np.testing.assert_array_equal(values, (reference / f64([2, 4]))[[1, 0]])
     assert not status.any()
@@ -647,7 +655,8 @@ def test_filter_uniform_simulated_and_decoded_to_fit_with_missing_read():
     decoded = DetectorReads(
         t, np.rint(10 + 1.25 * k).astype(np.uint32), accepted, np.zeros(5, dtype=np.uint32)
     )
-    jac, status = model.predict(LinearField(), [4, 0, 2])
+    rows = np.array([4, 0, 2], dtype=np.intp)
+    jac, status = model.predict(LinearField(), rows)
     assert (status == PredictionStatus.VALID).all()
     # Preflight uses the physical response and predicted covariance, not simulated DN.
     covariance = Covariance.from_variances(f64([1e-5, 1e-5, 1e-5]))
@@ -657,20 +666,19 @@ def test_filter_uniform_simulated_and_decoded_to_fit_with_missing_read():
     assert isinstance(info, LocalInformation) and info.rank == 1
     for raw, tolerance in ((decoded, 1e-5), (replace(generated, received=accepted), 0.01)):
         aligned = replace(calibrate(raw, cal), response=model)
-        selection = select_measurements(aligned, [4, 1, 0, 2, 3])
-        assert isinstance(selection, MeasurementSelection)
-        np.testing.assert_array_equal(selection.positions, [4, 0, 2])
-        assert selection.response is not None and selection.covariance is not None
-        operator = selection.response
+        np.testing.assert_array_equal(aligned.valid, [True, False, True, False, True])
+        assert aligned.covariance_provider is not None
+        noise = aligned.covariance_provider(rows)
+        assert noise is not None
 
-        def forward(state, operator=operator):
-            y, codes = operator.predict(LinearField(float(state[0])))
+        def forward(state):
+            y, codes = model.predict(LinearField(float(state[0])), rows)
             return (y, jac[:, None]) if (codes == PredictionStatus.VALID).all() else None
 
         result = fit_state(
-            selection.y,
+            aligned.values[rows],
             forward,
-            selection.covariance,
+            noise,
             parameters,
             f64([0.75]),
             state_step_tolerance=1e-10,
@@ -919,19 +927,15 @@ def test_shs_native_response_tabulated_agreement_and_hole_in_port_samples():
             3, c.instrument.littrow_wavenumber_m_inv, dtype=np.float64
         ),
     )
-    selected = select_measurements(
-        replace(measured, response=model), [2, 1, 0], spectral_metadata=spectra
-    )
-    assert isinstance(selected, MeasurementSelection) and selected.response is not None
-    np.testing.assert_array_equal(selected.positions, [2, 0])
-    np.testing.assert_array_equal(selected.excluded_positions, [1])
-    assert selected.spectral_metadata is spectra and spectra.phase is not None
+    rows = np.flatnonzero(measured.valid)[::-1]
+    np.testing.assert_array_equal(rows, [2, 0])
+    assert spectra.phase is not None
     assert spectra.fringe_position_m is not None and spectra.littrow_wavenumber_m_inv is not None
-    np.testing.assert_array_equal(spectra.fringe_position_m[selected.positions], [-0.001, 0])
-    np.testing.assert_array_equal(spectra.fringe_position_m[selected.excluded_positions], [0.001])
-    np.testing.assert_array_equal(spectra.littrow_wavenumber_m_inv[selected.positions], [2e6, 2e6])
-    np.testing.assert_array_equal(spectra.phase.port[selected.positions], [2, 1])
-    values, status = selected.response.predict(LinearField(1.05))
+    np.testing.assert_array_equal(spectra.fringe_position_m[rows], [-0.001, 0])
+    np.testing.assert_array_equal(spectra.fringe_position_m[~measured.valid], [0.001])
+    np.testing.assert_array_equal(spectra.littrow_wavenumber_m_inv[rows], [2e6, 2e6])
+    np.testing.assert_array_equal(spectra.phase.port[rows], [2, 1])
+    values, status = model.predict(LinearField(1.05), rows)
     np.testing.assert_allclose(values, [1.05, 1.05], rtol=2e-12)
     assert not status.any()
 
@@ -1047,21 +1051,19 @@ def test_shs_absorption_fit_and_preflight_against_slit():
         ),
     )
     measured = calibrate(replace(raw, received=np.array([True, True, False])), cal)
-    selection = select_measurements(replace(measured, response=operator), [1, 2, 0])
-    assert isinstance(selection, MeasurementSelection)
-    np.testing.assert_array_equal(selection.positions, rows)
-    np.testing.assert_array_equal(selection.excluded_positions, [2])
-    selected_operator = selection.response
-    assert selected_operator is not None and selection.covariance is not None
+    np.testing.assert_array_equal(measured.valid, [True, True, False])
+    assert measured.covariance_provider is not None
+    noise = measured.covariance_provider(rows)
+    assert noise is not None
 
     def forward(state):
-        y, status = selected_operator.predict(AbsorptionField(*state))
+        y, status = operator.predict(AbsorptionField(*state), rows)
         return (y, jac) if not status.any() else None
 
     result = fit_state(
-        selection.y,
+        measured.values[rows],
         forward,
-        selection.covariance,
+        noise,
         parameters,
         f64([1, 0.1]),
         state_step_tolerance=1e-10,
@@ -1413,14 +1415,14 @@ def _psi_reference_jacobian(opd_nm):
     return np.stack((2 * a, b, a, b))
 
 
-def _psi_predictor(operator):
-    lo, ls = operator.predict(PsiField(1, -0.5))
-    hi, hs = operator.predict(PsiField(1, 0.5))
+def _psi_predictor(operator, rows=None):
+    lo, ls = operator.predict(PsiField(1, -0.5), rows)
+    hi, hs = operator.predict(PsiField(1, 0.5), rows)
     assert (ls == PredictionStatus.VALID).all() and (hs == PredictionStatus.VALID).all()
     jac = np.column_stack(((hi + lo) / 2, hi - lo))
 
     def forward(state):
-        y, status = operator.predict(PsiField(*state))
+        y, status = operator.predict(PsiField(*state), rows)
         return (y, jac) if (status == PredictionStatus.VALID).all() else None
 
     return forward, jac
@@ -1491,26 +1493,23 @@ def test_psi_simulated_l0_and_decoded_dn_fit_on_reordered_native_rows(psi_setup)
         measured = replace(calibrate(missing, cal), response=model)
         assert measured.timing.read_ids[3] == 75
         assert not measured.valid[3] and np.isnan(measured.values[3])
-        selected = select_measurements(measured, [1, 3, 2, 0], spectral_metadata=spectra)
-        assert isinstance(selected, MeasurementSelection)
-        np.testing.assert_array_equal(selected.excluded_positions, [3])
-        np.testing.assert_array_equal(selected.excluded_status, [MeasurementStatus.MISSING_READ])
-        np.testing.assert_array_equal(selected.positions, rows)
-        assert selected.spectral_metadata is spectra and spectra.signed_opd_m is not None
-        np.testing.assert_array_equal(spectra.signed_opd_m[selected.positions], [-200e-9, 0, 0])
-        np.testing.assert_array_equal(spectra.signed_opd_m[selected.excluded_positions], [-200e-9])
-        np.testing.assert_array_equal(t.read_ids[selected.positions], [41, 22, 90])
-        np.testing.assert_array_equal(selected.y, measured.values[rows])
-        assert selected.response is not None and selected.covariance is not None
+        assert measured.status[3] == MeasurementStatus.MISSING_READ
+        assert spectra.signed_opd_m is not None
+        np.testing.assert_array_equal(spectra.signed_opd_m[rows], [-200e-9, 0, 0])
+        np.testing.assert_array_equal(spectra.signed_opd_m[~measured.valid], [-200e-9])
+        np.testing.assert_array_equal(t.read_ids[rows], [41, 22, 90])
+        assert measured.covariance_provider is not None
+        noise = measured.covariance_provider(np.asarray(rows, dtype=np.intp))
+        assert noise is not None
         np.testing.assert_array_equal(
-            selected.covariance.to_dense(max_bytes=1024), covariance[np.ix_(rows, rows)]
+            noise.to_dense(max_bytes=1024), covariance[np.ix_(rows, rows)]
         )
-        forward, jac = _psi_predictor(selected.response)
+        forward, jac = _psi_predictor(model, rows)
         np.testing.assert_allclose(jac, oracle_jac[rows], rtol=2e-8)
         result = fit_state(
-            selected.y,
+            measured.values[rows],
             forward,
-            selected.covariance,
+            noise,
             PSI_STATE,
             f64([0.75, 0]),
             state_step_tolerance=1e-9,
@@ -1698,16 +1697,15 @@ def test_three_opds_on_the_same_field_fit_on_native_reads(layout):
 
     measured = calibrate(raw, RadiometricCalibration(model.sensitivity, 2, 17, 10, errors))
     rows = [2, 0, 1]
-    selected = select_measurements(replace(measured, response=model), rows)
-    assert isinstance(selected, MeasurementSelection)
-    assert selected.response is not None and selected.covariance is not None
-    np.testing.assert_array_equal(selected.positions, rows)
-    forward, jac = _psi_predictor(selected.response)
+    assert measured.covariance_provider is not None
+    noise = measured.covariance_provider(np.asarray(rows, dtype=np.intp))
+    assert noise is not None
+    forward, jac = _psi_predictor(model, rows)
     np.testing.assert_allclose(jac, oracle[rows], rtol=3e-7)
     result = fit_state(
-        selected.y,
+        measured.values[rows],
         forward,
-        selected.covariance,
+        noise,
         PSI_STATE,
         f64([0.75, 0]),
         state_step_tolerance=1e-9,

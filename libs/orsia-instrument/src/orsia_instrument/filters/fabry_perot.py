@@ -8,7 +8,7 @@ import numpy as np
 from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.precision import Float, FloatArray, FloatDType
 
-from ..components import require_spectral_fraction
+from ..camera.components import require_spectral_fraction
 
 # Bound partition allocation before generating the wavelength knots.
 _MAX_PARTITION_KNOTS = 100_000

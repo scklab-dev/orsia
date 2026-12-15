@@ -13,9 +13,9 @@ from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.precision import Float, FloatArray, FloatDType, require_float_dtype
 from orsia_foundations.time import TimeInterval, validate_utc_epoch
 
-from ..components import require_spectral_fraction, spectral_fraction
-from ..projection import active_rectangle_m
-from ..psf import GaussianPSF, IdealPointImage, gaussian_pixel_fraction, image_transitions
+from ..camera.components import require_spectral_fraction, spectral_fraction
+from ..camera.projection import active_rectangle_m
+from ..camera.psf import GaussianPSF, IdealPointImage, gaussian_pixel_fraction, image_transitions
 from .model import (
     FieldWindow,
     OpticalCoverageError,
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from orsia_foundations.arrays import MaskVector
 
-    from ..components import DetectorPlacement, EntranceOptics, FocalPlaneArray
+    from ..camera.components import DetectorPlacement, EntranceOptics, FocalPlaneArray
 
 _MAX_PARTITION_KNOTS = 100_000
 type _Port = Literal["+", "-"]

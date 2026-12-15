@@ -1,15 +1,13 @@
 """Exercise a native reference-to-moving map and predicted remapping coefficients."""
 
-from dataclasses import dataclass, replace
-from typing import Any, cast
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from observation_read_support import reads
 from scipy.sparse import vstack
 
-from orsia_foundations.covariance import Covariance, empirical_covariance, propagate
-from orsia_foundations.measurement import MeasurementSpace
+from orsia_foundations.covariance import empirical_covariance
 from orsia_geometry.footprints import CoverageStatus, PixelFootprints, PixelFootprintStatus
 from orsia_geometry.grids import CenterGrid, RasterGrid
 from orsia_geometry.sampling import (
@@ -19,19 +17,14 @@ from orsia_geometry.sampling import (
     TargetToSourceMap,
     point_coefficients,
     positions_between_grids,
+    resample,
 )
 from orsia_geometry.sights import GroundLocations
 from orsia_geometry.terrain import GroundHitStatus
-from orsia_instrument.bands import BandImage, _assemble_band, place_centers, place_regions
-from orsia_instrument.measure import compose_response, stack_read_projections
-from orsia_instrument.placement import ImagePlacement
-from orsia_instrument.reads import MeasurementStatus, ReadSensitivity
-from orsia_inverse.fit import FitSolution, fit_state
-from orsia_inverse.information import LocalInformation, local_information
-from orsia_inverse.model import StateParameter
-from orsia_observations.coaddition import coadd, coadd_coefficients
-from orsia_observations.selection import MeasurementSelection, select_measurements
-from orsia_observations.spatial import resample
+from orsia_instrument.acquisition.reads import MeasurementStatus
+from orsia_instrument.imaging.bands import _assemble_band, place_centers, place_regions
+from orsia_instrument.imaging.placement import ImagePlacement
+from orsia_instrument.measure import stack_read_projections
 from orsia_registration.direct import NormalizedCrossCorrelation
 from orsia_registration.estimation import ImageView
 from orsia_registration.transforms import FitRejection, PixelBounds, TransformEstimate
@@ -108,18 +101,9 @@ def test_native_remapping_separates_working_view_domain_and_contributors():
     )
     assert planned.nnz == 1 and planned[2, 3 * 9 + 5] == 1.0
 
-    band = BandImage(
-        values,
-        native_valid,
-        np.zeros(shape, dtype=np.uint32),
-        np.zeros(shape, dtype=np.uint8),
-        ImagePlacement(shape),
-    )
-    target = ImagePlacement((2, 2))
-    result = resample(band, target=target, interpolator=Bilinear(mapping)).band
-    assert result.placement is target
-    np.testing.assert_array_equal(result.values_rc, [[np.nan, np.nan], [values[3, 5], np.nan]])
-    assert result.status_rc[1, 1] == MeasurementStatus.MASKED_SOURCE
+    result, status = resample(Bilinear(mapping).prepare(values, admit=native_valid))
+    np.testing.assert_array_equal(result, [[np.nan, np.nan], [values[3, 5], np.nan]])
+    assert status[3] == SamplingStatus.MASKED_SOURCE
 
 
 def test_view_geometry_must_be_a_nonempty_unit_step_crop_with_positive_stride():
@@ -158,29 +142,15 @@ def test_imported_native_centres_to_map_without_schedule_or_response():
     values = (10 + 3 * source_grid.lat + 2 * source_grid.lon).astype(np.float32)
     valid = np.ones(values.shape, dtype=np.bool_)
     valid[0, 0] = False
-    source = BandImage(
-        values,
-        valid,
-        np.zeros(values.shape, dtype=np.uint32),
-        np.zeros(values.shape, dtype=np.uint8),
-        ImagePlacement(values.shape, source_grid),
-    )
     raster = RasterGrid("EPSG:4326", (1, 0, 0, 0, 1, 0), (2, 2))
-    target = ImagePlacement(raster.shape, raster)
     mapping, support = positions_between_grids(
         source_grid, CenterGrid.from_raster(raster), working_crs="EPSG:4326"
     )
     assert support.all() and np.all(mapping.status == SamplingStatus.OK)
-    result = resample(
-        source,
-        target=target,
-        source_admit_rc=support,
-        interpolator=Bilinear(mapping),
-    ).band
-    assert result.placement is target and result.response is None and result.errors is None
-    assert result.values_rc.dtype == np.float32
-    np.testing.assert_array_equal(result.values_rc, [[np.nan, 14.5], [15.5, 17.5]])
-    assert result.status_rc[0, 0] == MeasurementStatus.MASKED_SOURCE
+    result, status = resample(Bilinear(mapping).prepare(values, admit=valid & support))
+    assert result.dtype == np.float32
+    np.testing.assert_array_equal(result, [[np.nan, 14.5], [15.5, 17.5]])
+    assert status[0] == SamplingStatus.MASKED_SOURCE
 
 
 def test_imported_band_by_surface_uses_the_same_admission_for_means_and_coverage():
@@ -193,39 +163,25 @@ def test_imported_band_by_surface_uses_the_same_admission_for_means_and_coverage
         crs,
         (1, 3),
     )
-    band = BandImage(
-        np.array([[8, 20, 90]], dtype=np.float32),
-        np.array([[True, False, True]]),
-        np.zeros((1, 3), dtype=np.uint32),
-        np.zeros((1, 3), dtype=np.uint8),
-        ImagePlacement((1, 3)),
-    )
+    values = np.array([[8, 20, 90]], dtype=np.float32)
     target_grid = RasterGrid(crs, (2, 0, 0, 0, 1, 0), (1, 1))
-    target = ImagePlacement(target_grid.shape, target_grid)
     overlap = AreaOverlap(source=source, area_crs=crs)
-    sampled = resample(band, target=target, interpolator=overlap)
-    result, coverage = sampled.band, sampled.coverage
-    assert coverage is not None
-    assert (
-        result.placement is target
-        and result.response is None
-        and result.values_rc.dtype == np.float32
+    prepared = overlap.prepare(
+        values, admit=np.array([[True, False, True]]), target_grid=target_grid
     )
-    assert result.valid_rc.item() and result.values_rc.item() == 8
-    assert result.status_rc.item() == MeasurementStatus.INCOMPLETE_SUPPORT
+    result, status = resample(prepared)
+    coverage = prepared.coverage(slice(0, 1))
+    assert result.dtype == np.float32 and result.item() == 8
+    assert status.item() == SamplingStatus.PARTIAL
     assert coverage.known_union_m2.item() == 1 and np.isnan(coverage.fraction_rc.item())
     assert coverage.status_rc.item() == CoverageStatus.INCOMPLETE
 
-    restricted = resample(
-        band,
-        target=target,
-        interpolator=overlap,
-        source_admit_rc=np.array([[True, True, False]]),
+    restricted = overlap.prepare(
+        values, admit=np.array([[True, False, False]]), target_grid=target_grid
     )
-    result, coverage = restricted.band, restricted.coverage
-    assert coverage is not None
-    assert result.values_rc.item() == 8 and result.status_rc.item() == MeasurementStatus.VALID
-    assert coverage.fraction_rc.item() == 0.5
+    result, status = resample(restricted)
+    assert result.item() == 8 and status.item() == SamplingStatus.OK
+    assert restricted.coverage(slice(0, 1)).fraction_rc.item() == 0.5
 
 
 def test_native_geometry_placement_uses_band_order_without_rejecting_radiance():
@@ -264,155 +220,6 @@ def test_native_geometry_placement_uses_band_order_without_rejecting_radiance():
         place_centers(centers, placement.shape_rc, read_indices, raw.timing)
 
 
-@dataclass(frozen=True)
-class NativeResponse:
-    space: MeasurementSpace
-    sensitivity: ReadSensitivity
-    domain: np.ndarray
-    jacobian: np.ndarray
-
-    def predict(self, field: Any, positions=None):
-        native = self.jacobian @ field
-        if positions is not None:
-            native = native[positions]
-        return native, np.zeros(native.size, dtype=np.uint8)
-
-
-def _planned_read_weights(valid, source, target, source_rows, maps):
-    # Compose the planned operators before admitting any values. The rejected
-    # second target of A depends on a missing read; B shares read 0 with A.
-    admissions = tuple(valid[rows].reshape(source.shape_rc) for rows in source_rows)
-    aligned_valid = (np.array([[True], [False]]), np.ones((2, 1), dtype=np.bool_))
-    identity = np.eye(valid.size, dtype=np.float64)
-    outputs = []
-    for chunks in ((slice(0, 2),), (slice(0, 1), slice(1, 2))):
-        aligned_operators = []
-        for mapping, admission, rows in zip(maps, admissions, source_rows, strict=True):
-            matrix = vstack(
-                [
-                    point_coefficients(mapping, admission, part, method="bilinear")[0]
-                    for part in chunks
-                ]
-            )
-            aligned_operators.append(matrix @ identity[rows])
-        aligned = np.vstack(aligned_operators)
-        blend = vstack(
-            [
-                coadd_coefficients(target, tuple((mask, 1) for mask in aligned_valid), part)
-                for part in chunks
-            ]
-        )
-        outputs.append((aligned, np.vstack(((blend @ aligned)[[1, 0]], aligned[0]))))
-
-    aligned, w = outputs[0]
-    np.testing.assert_array_equal(outputs[1][1], w)
-    reference = f64([[0, 0, 1, 0, 0], [0.75, 0, 0, 0.25, 0], [0.5, 0, 0, 0.5, 0]])
-    np.testing.assert_array_equal(w, reference)
-    return aligned, w
-
-
-def test_shared_read_through_remap_coaddition_and_derived_estimation():
-    raw = reads()
-    source, target = ImagePlacement((1, 3)), ImagePlacement((2, 1))
-    source_rows = (np.array([3, 0, 1], dtype=np.intp), np.array([0, 2, 3], dtype=np.intp))
-    maps = tuple(
-        TargetToSourceMap(f64([[[0, a]], [[0, b]]]), np.zeros((2, 1), dtype=np.uint8), (1, 3))
-        for a, b in ((0.5, 1.5), (0, 1))
-    )
-    joint = f64(
-        [[4, 0, 0, 1, 0], [0, 4, 0, 0, 0], [0, 0, 5, 1, 0], [1, 0, 1, 6, 0], [0, 0, 0, 0, 4]]
-    )
-    bias = f64([0.3, 0, -0.25, 0.9, 0])
-    truth = f64([2, 3])
-    jacobian = f64([[1, 0], [0, 0], [1, 2], [1, 1], [0, 0]])
-    assert raw.sensitivity is not None
-    model = NativeResponse(
-        raw.sensitivity.space, raw.sensitivity, np.ones(5, dtype=np.bool_), jacobian
-    )
-    values = np.where(raw.valid, jacobian @ truth + bias, np.nan)
-    native = replace(raw, values=values, response=model, native_bias=bias)
-
-    aligned, w = _planned_read_weights(raw.valid, source, target, source_rows, maps)
-    expected_cov = w @ joint @ w.T
-
-    aligned_bands = tuple(
-        resample(
-            _assemble_band(native, source, rows),
-            target=target,
-            interpolator=Bilinear(mapping),
-        ).band
-        for rows, mapping in zip(source_rows, maps, strict=True)
-    )
-    left, right = (band.read_projection for band in aligned_bands)
-    assert left is not None and right is not None
-    alignment = stack_read_projections((left, right))
-    np.testing.assert_array_equal(alignment.weights.toarray(), aligned)
-    c_aligned = alignment.weights @ joint @ alignment.weights.T
-    combined = coadd(
-        tuple((band, 1) for band in aligned_bands),
-        covariance_provider=lambda rows: Covariance.from_matrix(c_aligned[np.ix_(rows, rows)]),
-    )
-    a = select_measurements(aligned_bands[0], [1, 0])
-    b = select_measurements(combined, [1, 0])
-    assert isinstance(a, MeasurementSelection) and isinstance(b, MeasurementSelection)
-    np.testing.assert_array_equal(a.excluded_positions, [1])
-    np.testing.assert_array_equal(b.positions, [1, 0])
-    assert a.response is not None and b.response is not None and b.covariance is not None
-    assert a.signed_bias is not None and b.signed_bias is not None
-    np.testing.assert_array_equal(b.covariance.to_dense(max_bytes=32), expected_cov[:2, :2])
-    measured = np.concatenate((b.y, a.y))
-    signed_bias = np.concatenate((b.signed_bias, a.signed_bias))
-    np.testing.assert_allclose(measured, w @ (jacobian @ truth + bias))
-    np.testing.assert_allclose(signed_bias, w @ bias)
-
-    assert b.read_projection is not None and a.read_projection is not None
-    projection = stack_read_projections((b.read_projection, a.read_projection))
-    assert projection.sources == (native,)
-    np.testing.assert_array_equal(projection.weights.toarray(), w)
-    np.testing.assert_allclose(projection.weights @ native.values, measured)
-
-    def forward(state):
-        rows_b, status_b = b.response.predict(cast(Any, state))
-        rows_a, status_a = a.response.predict(cast(Any, state))
-        assert not (status_a.any() or status_b.any())
-        return np.concatenate((rows_b, rows_a)), projection.weights @ jacobian
-
-    cov = propagate(Covariance.from_matrix(joint), projection.weights)
-    np.testing.assert_allclose(cov.to_dense(max_bytes=72), expected_cov)
-    params = (StateParameter("level", 1), StateParameter("contrast", 2))
-    result = fit_state(
-        measured - signed_bias,
-        forward,
-        cov,
-        params,
-        f64([1, 1]),
-        state_step_tolerance=1e-10,
-        cost_change_tolerance=1e-10,
-        gradient_tolerance=1e-10,
-        max_evaluations=12,
-        min_correlation_eigenvalue_ratio=0,
-    )
-    assert isinstance(result, FitSolution)
-    np.testing.assert_allclose(result.state, truth)
-
-    planned = compose_response(
-        ((model.space, model),),
-        MeasurementSpace(("product row",), (3,), "radiance", "W m^-2 sr^-1 nm^-1"),
-        w,
-    )
-    assert planned is not None
-    columns = [planned.predict(cast(Any, direction)) for direction in np.eye(2, dtype=np.float64)]
-    assert all(not status.any() for _, status in columns)
-    planned_j = np.column_stack([col for col, _ in columns])
-    np.testing.assert_array_equal(planned_j, w @ jacobian)
-    info = local_information(planned_j, cov, params, min_correlation_eigenvalue_ratio=0)
-    assert isinstance(info, LocalInformation) and info.rank == 2
-    scaled = (w @ jacobian) * f64([1, 2])
-    np.testing.assert_allclose(
-        info.data_precision, scaled.T @ np.linalg.solve(expected_cov, scaled)
-    )
-
-
 def test_read_projection_keeps_distinct_calibrations_and_merges_reused_columns():
     first = reads()
     second = replace(first, values=first.values + 4)
@@ -420,48 +227,29 @@ def test_read_projection_keeps_distinct_calibrations_and_merges_reused_columns()
     bands = tuple(
         _assemble_band(r, placement, np.array([3, 0], dtype=np.intp)) for r in (first, second)
     )
-    combined = coadd(((bands[1], 3), (bands[0], 1)))
-    one = select_measurements(first, [0])
-    two = select_measurements(combined, [1, 0])
-    assert isinstance(one, MeasurementSelection) and one.read_projection is not None
-    assert isinstance(two, MeasurementSelection) and two.read_projection is not None
-    joint = stack_read_projections((one.read_projection, two.read_projection))
+    one, two = (band.read_projection for band in bands)
+    assert one is not None and two is not None
+    joint = stack_read_projections((one, two, one))
     assert joint.sources == (first, second)
     np.testing.assert_allclose(
         joint.weights @ np.concatenate((first.values, second.values)),
-        np.concatenate((one.y, two.y)),
+        np.concatenate([band.values_rc.ravel() for band in (*bands, bands[0])]),
     )
     assert not joint.weights.data.flags.writeable
 
 
-def _replay_registration_and_coaddition(reference, moving, reference_valid, estimator):
-    source = ImagePlacement(reference.shape)
-    target = ImagePlacement((1, 2))
-    target_rc = f64([[[3, 3], [3, 4]]])
-    moving_valid = np.ones(reference.shape, dtype=np.bool_)
-
-    def aligned(values, valid, coords):
-        band = BandImage(
-            values,
-            valid,
-            np.zeros(source.shape_rc, dtype=np.uint32),
-            np.zeros(source.shape_rc, dtype=np.uint8),
-            source,
-        )
-        mapping = TargetToSourceMap(
-            coords, np.zeros(target.shape_rc, dtype=np.uint8), source.shape_rc
-        )
-        return resample(band, target=target, interpolator=Bilinear(mapping)).band
-
-    a = aligned(reference, reference_valid, target_rc)
+def _replay_registration(reference, moving, reference_valid, estimator):
+    target_rc = f64([[3, 3], [3, 4]])
     estimate = estimator.estimate(
-        ImageView(reference, reference_valid), ImageView(moving, moving_valid)
+        ImageView(reference, reference_valid), ImageView(moving, np.ones_like(reference_valid))
     )
     if isinstance(estimate, FitRejection):
-        return coadd(((a, 1),)), estimate
-    assert estimate.support.contains(target_rc.reshape(-1, 2)).all()
-    b = aligned(moving, moving_valid, estimate.transform(target_rc.reshape(-1, 2)).reshape(1, 2, 2))
-    return coadd(((a, 1), (b, 1))), estimate
+        return f64([reference[3, 3], np.nan]), estimate
+    assert estimate.support.contains(target_rc).all()
+    coords = estimate.transform(target_rc).reshape(1, 2, 2)
+    mapping = TargetToSourceMap(coords, np.zeros((1, 2), dtype=np.uint8), moving.shape)
+    result, _ = resample(Bilinear(mapping).prepare(moving, admit=np.ones_like(reference_valid)))
+    return result.ravel(), estimate
 
 
 def test_adaptive_replay_retains_rejections_and_uses_jointly_valid_realisations():
@@ -483,15 +271,12 @@ def test_adaptive_replay_retains_rejections_and_uses_jointly_valid_realisations(
                 if shift is None
                 else gain * np.roll(scene, shift, axis=1) + level + shared
             )
-            result, estimate = _replay_registration_and_coaddition(
-                reference, moving, mask, estimator
-            )
-            samples.append(result.values_rc.ravel())
-            valid.append(result.valid_rc.ravel())
+            result, estimate = _replay_registration(reference, moving, mask, estimator)
+            samples.append(result)
+            valid.append(np.isfinite(result))
             if shift is None:
                 assert isinstance(estimate, FitRejection)
-                assert result.status_rc[0, 1] == MeasurementStatus.NO_CONTRIBUTION
-                np.testing.assert_allclose(result.values_rc, [[reference[3, 3], np.nan]])
+                np.testing.assert_allclose(result, [reference[3, 3], np.nan])
             else:
                 assert isinstance(estimate, TransformEstimate)
                 np.testing.assert_array_equal(estimate.transform(f64([[3, 3]])), [[3, 3 + shift]])
@@ -501,7 +286,7 @@ def test_adaptive_replay_retains_rejections_and_uses_jointly_valid_realisations(
     base = scene[3, 3:5]
     expected = f64(
         [
-            [base[0] * (1 + gain / 2) + shared, base[1] * (1 + gain) + shared]
+            [base[0] * (1 + gain) + shared, base[1] * (1 + gain) + shared]
             for _, shared, gain in cases[:3]
         ]
     )

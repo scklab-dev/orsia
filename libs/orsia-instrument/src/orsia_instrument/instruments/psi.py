@@ -3,8 +3,7 @@
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Literal
 
-from ..formation import coadd
-from ..instrument import Instrument
+from ..level1.formation import coadd
 from ..optics.multi_channel import InterferometerChannel, MultiChannelOptics
 from ..optics.two_beam import (
     InterferometerOutputPort,
@@ -13,13 +12,14 @@ from ..optics.two_beam import (
     StripOPD,
     TwoBeamOptics,
 )
+from .base import Instrument
 from .opd_sampling import fringe_channel, selected_paths
 
 if TYPE_CHECKING:
     from orsia_foundations.curves import SpectralCurve
     from orsia_foundations.precision import Float
 
-    from ..instrument import Swath
+    from .base import Swath
 
 
 @dataclass(frozen=True, slots=True, eq=False, kw_only=True)

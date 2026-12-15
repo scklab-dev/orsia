@@ -107,7 +107,7 @@ Choose the enum that belongs to the function that produced the status. The same 
 | `orsia_geometry.remap` | `resample_geolocated_image`, `sample_on_reference`, `grid_by_footprint_overlap` | `remap.status.RemapStatus` | `int8` | `INVALID_SAMPLE` |
 | `orsia_geometry.sampling` | `positions_between_grids`, `resample` with `Bilinear`, `Nearest` or `AreaOverlap` | `sampling.SamplingStatus` | `uint8` | `SOURCE_GAP` |
 
-For a `BandImage`, [Observations](../orsia-observations/README.md#change-grids) supplies the values, masks and grids. For an array, call `interpolator.prepare(values, admit=mask)` with the source values and a Boolean mask of the same shape. For `AreaOverlap`, also pass a `RasterGrid` as `target_grid` to `prepare` unless you configured explicit `target_cells`.
+Call `interpolator.prepare(values, admit=mask)` with the source values and a Boolean mask of the same shape. For `AreaOverlap`, also pass a `RasterGrid` as `target_grid` to `prepare` unless you configured explicit `target_cells`.
 
 Pass the prepared interpolator to `sampling.resample` to get a matrix of values and a flat status vector in C order. Reshape the vector to the matrix shape before indexing it by row and column.
 
@@ -161,7 +161,7 @@ By default, the raw weight of a valid source value is the positive area where it
 
 `sampling.AreaOverlap` remaps intensive values between nominal `RasterGrid` cells or explicit `footprints.PixelFootprints` in C-order image placement. Pairwise intersection areas set the weights; the union of those intersections measures coverage. A missing admitted footprint can leave a calculable mean with unknown total coverage. Use `compare_footprints` to compare two unions without constructing a raster. Both operations measure planar areas in a caller-selected projected metre CRS. Supply contours within a continuous projection chart.
 
-For two bands with known, positive union areas, `fractions_a_b` gives the common area divided by each band's union area in input order. Different pairs can overlap on different parts of a ground line. To measure [coverage in all eight bands](../orsia-observations/README.md#check-coverage-of-a-ground-line), the Toulouse example intersects the eight band unions with a fixed target in the local east–north plane. The denominator is the area of that target.
+For two bands with known, positive union areas, `fractions_a_b` gives the common area divided by each band's union area in input order. Different pairs can overlap on different parts of a ground line. To measure [coverage in all eight bands](../orsia-instrument/selection.md#check-coverage-of-a-ground-line), the Toulouse example intersects the eight band unions with a fixed target in the local east–north plane. The denominator is the area of that target.
 
 ## Read a local Copernicus DEM tile
 

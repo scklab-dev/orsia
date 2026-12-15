@@ -11,10 +11,10 @@ from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.grid import SpectralCoordinate, convert_spectral_coverage
 from orsia_foundations.precision import require_float_dtype
 
-from ..components import require_spectral_fraction, spectral_fraction
+from ..camera.components import require_spectral_fraction, spectral_fraction
+from ..camera.projection import forward_slopes, slopes_to_focal_plane
+from ..camera.psf import GaussianPSF, IdealPointImage, OpticalPSF, gaussian_pixel_fraction
 from ..filters.optical_filter import optical_filter_knots
-from ..projection import forward_slopes, slopes_to_focal_plane
-from ..psf import GaussianPSF, IdealPointImage, OpticalPSF, gaussian_pixel_fraction
 from .model import (
     FieldWindow,
     PixelOpticalSupport,
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from orsia_foundations.precision import Float, FloatArray, FloatDType
     from orsia_foundations.time import TimeInterval
 
-    from ..components import DetectorPlacement, EntranceOptics, FocalPlaneArray
+    from ..camera.components import DetectorPlacement, EntranceOptics, FocalPlaneArray
     from ..filters.optical_filter import OpticalFilter
 
 

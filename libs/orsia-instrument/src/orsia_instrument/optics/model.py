@@ -15,7 +15,7 @@ from orsia_foundations.grid import SpectralCoordinate, SpectralCoverage, convert
 from orsia_foundations.precision import Float, FloatArray, FloatDType, require_float_dtype
 from orsia_foundations.time import TimeInterval, validate_utc_epoch
 
-from ..components import DetectorPlacement, EntranceOptics, FocalPlaneArray
+from ..camera.components import DetectorPlacement, EntranceOptics, FocalPlaneArray
 
 
 @dataclass(frozen=True, slots=True)

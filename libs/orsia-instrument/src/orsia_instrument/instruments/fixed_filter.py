@@ -4,10 +4,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ..filters import FilterMosaic, OpticalFilter
-from ..formation import coadd, planned_coverage
-from ..instrument import Instrument
+from ..level1.formation import coadd, planned_coverage
 from ..optics.fixed_filter import FixedFilterOptics
 from ..products import Channel
+from .base import Instrument
 
 if TYPE_CHECKING:
     import numpy as np
@@ -17,9 +17,9 @@ if TYPE_CHECKING:
     from orsia_foundations.pose import PoseTrack
     from orsia_foundations.precision import Float
 
-    from ..instrument import Swath
-    from ..psf import GaussianPSF, IdealPointImage, OpticalPSF
-    from ..scheduling import AcquisitionPlan
+    from ..acquisition.scheduling import AcquisitionPlan
+    from ..camera.psf import GaussianPSF, IdealPointImage, OpticalPSF
+    from .base import Swath
 
 
 @dataclass(frozen=True, slots=True, eq=False, kw_only=True)

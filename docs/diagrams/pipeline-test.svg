@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="632" viewBox="0 0 880 632" role="img" aria-label="Process measurements and test end-to-end instrument performance with the same pipeline" aria-describedby="desc">
-  <desc id="desc">Calculate the radiance reaching the instrument from a known scene. Simulate the noisy raw pixel values the instrument would record. Calibrate recorded or simulated raw pixel values to obtain radiance. Level 1 radiance images skip calibration. Fit a model to selected reads or image pixels to estimate surface and atmospheric properties and their uncertainty. In simulations, subtract the known scene values from the estimates and check the retrieval errors against mission requirements.</desc>
+  <desc id="desc">Calculate the radiance reaching the instrument from a known scene. Simulate the noisy raw pixel values the instrument would record. Calibrate recorded or simulated raw pixel values to obtain radiance. Existing Level 1B products enter at selection. Fit a model to selected components to estimate surface and atmospheric properties and their uncertainty. In simulations, subtract the known scene values from the estimates and check the retrieval errors against mission requirements.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M0 0 10 5 0 10Z" fill="#426581"/>
@@ -27,8 +27,8 @@
     <rect x="10" width="36" height="36" rx="3" fill="#3989bd"/>
     <path d="M22 1V35M34 1V35M11 12H45M11 24H45" stroke="white"/>
   </g>
-  <text class="label" x="92" y="87">Level 1 images</text>
-  <text x="92" y="113">In radiance units</text>
+  <text class="label" x="92" y="87">Level 1B product</text>
+  <text x="92" y="113">With response</text>
 
   <rect class="input" x="276" y="48" width="242" height="90" rx="10"/>
   <g transform="translate(310 93) rotate(-35)" stroke="#235881" stroke-width="2" stroke-linejoin="round">
@@ -62,14 +62,14 @@
   <path class="flow" d="M397 139V300"/>
   <path class="flow" d="M684 277V300"/>
   <rect x="276" y="303" width="558" height="52" rx="10" fill="#d5eafa"/>
-  <text class="label" x="296" y="336">Calibration</text>
-  <text x="443" y="336">Convert raw pixel values to radiance.</text>
+  <text class="label" x="296" y="336">Instrument</text>
+  <text x="443" y="336">Form Level 1B radiances and responses.</text>
 
   <path class="flow" d="M139 139V379"/>
   <path class="flow" d="M555 355V379"/>
   <rect x="18" y="382" width="816" height="52" rx="10" fill="#d5eafa"/>
-  <text class="label" x="38" y="415">Observations</text>
-  <text x="214" y="415">Select calibrated reads or pixels from aligned images.</text>
+  <text class="label" x="38" y="415">Selection</text>
+  <text x="214" y="415">Select Level 1B components with their responses and errors.</text>
 
   <path class="flow" d="M426 434V458"/>
   <rect x="18" y="461" width="816" height="70" rx="10" fill="#143853"/>

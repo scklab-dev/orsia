@@ -1,7 +1,23 @@
 """Model optics, simulate detector readout and calibrate native radiance."""
 
-from .camera import GenericCamera, detector_projection, optical_response
-from .components import Detector, DetectorPlacement, EntranceOptics, FocalPlaneArray, PixelAddress
+from .acquisition.scheduling import (
+    AcquisitionPlan,
+    CollectionCycle,
+    DetectorSchedule,
+    ScheduledRead,
+    ShutterSchedule,
+    regular_frames,
+)
+from .camera.components import (
+    Detector,
+    DetectorPlacement,
+    EntranceOptics,
+    FocalPlaneArray,
+    PixelAddress,
+)
+from .camera.model import GenericCamera, detector_projection, optical_response
+from .camera.projection import CentralDetectorProjection
+from .camera.psf import GaussianPSF, IdealPointImage, OpticalPSF
 from .filters import (
     FabryPerotFilter,
     FilterMosaic,
@@ -33,16 +49,6 @@ from .optics.two_beam import (
     SteppedOPD,
     StripOPD,
     TwoBeamOptics,
-)
-from .projection import CentralDetectorProjection
-from .psf import GaussianPSF, IdealPointImage, OpticalPSF
-from .scheduling import (
-    AcquisitionPlan,
-    CollectionCycle,
-    DetectorSchedule,
-    ScheduledRead,
-    ShutterSchedule,
-    regular_frames,
 )
 
 __all__ = [

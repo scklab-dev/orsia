@@ -21,7 +21,7 @@ module = sys.argv[1]
 loaded = importlib.import_module(module)
 assert not sys._is_gil_enabled(), f"Importing {module} enabled the GIL"
 if module == "orsia_registration":
-    for forbidden in ("orsia_observations", "orsia_geometry", "orsia_instrument"):
+    for forbidden in ("orsia_geometry", "orsia_instrument"):
         assert forbidden not in sys.modules
 if module == "orsia_foundations":
     assert "orsia_foundations.covariance" not in sys.modules
@@ -35,7 +35,12 @@ if module in ("orsia_foundations", "orsia_foundations.execution"):
 if module == "orsia_foundations.forwarddiff":
     assert "orsia_foundations.native.forwarddiff_native" in sys.modules
     assert not hasattr(loaded, "FloatArray"), "Import FloatArray from orsia_foundations.precision"
+if module == "orsia_instrument.selection":
+    assert callable(loaded.select_measurements) and callable(loaded.select_components)
+    for forbidden in ("orsia_scene", "orsia_inverse", "orsia_registration"):
+        assert forbidden not in sys.modules
 if module == "orsia_instrument":
+    assert "orsia_instrument.selection" not in sys.modules
     assert "orsia_geometry" not in sys.modules
     assert "satkit" not in sys.modules
     expected = set((
@@ -197,15 +202,8 @@ if module == "orsia_geometry.remap.image.geolocated":
 if module.startswith("orsia_geometry.geolocation"):
     assert "satkit" not in sys.modules
     assert "orsia_instrument" not in sys.modules
-    assert "orsia_observations" not in sys.modules
 if module in ("orsia_geometry.geolocation.pose", "orsia_geometry.geolocation.rays"):
     assert "orsia_geometry.geolocation.detector" not in sys.modules
-if module == "orsia_observations":
-    assert "orsia_registration" not in sys.modules
-    coaddition = importlib.import_module("orsia_observations.coaddition")
-    assert callable(coaddition.coadd)
-    assert "orsia_registration" not in sys.modules
-    assert not {"coadd_acquisition", "locate_acquisition_footprints"} & set(vars(loaded))
 if module in ("orsia_atmosphere", "orsia_atmosphere.composition"):
     assert "orsia_data.products.atmosphere" not in sys.modules, "The core must not load readers"
 if module.startswith(("orsia_atmosphere", "orsia_data.products.atmosphere")):
@@ -227,15 +225,13 @@ if module.startswith(("orsia_spectroscopy", "orsia_data.products.spectroscopy"))
     assert "hapi" not in sys.modules, f"{module} loaded the optional HAPI backend"
     assert "scipy" not in sys.modules, f"{module} loaded SciPy before an operation needed it"
 if module == "orsia_foundations.covariance":
-    for downstream in (
-        "orsia_instrument", "orsia_observations", "orsia_registration", "orsia_inverse"
-    ):
+    for downstream in ("orsia_instrument", "orsia_registration", "orsia_inverse"):
         assert downstream not in sys.modules, f"{module} loaded {downstream}"
 if module.startswith("orsia_dispersion"):
     for downstream in ("orsia_geometry", "orsia_scene", "orsia_instrument", "orsia_radiative"):
         assert downstream not in sys.modules, f"{module} loaded {downstream}"
 if module.startswith("orsia_inverse"):
-    for downstream in ("orsia_geometry", "orsia_instrument", "orsia_observations", "orsia_scene"):
+    for downstream in ("orsia_geometry", "orsia_instrument", "orsia_scene"):
         assert downstream not in sys.modules, f"{module} loaded {downstream}"
 """
 
@@ -301,13 +297,13 @@ if module.startswith("orsia_inverse"):
         "orsia_dispersion.evaluation",
         "orsia_dispersion.puffs.population",
         "orsia_instrument",
-        "orsia_instrument.calibration",
-        "orsia_instrument.reads",
+        "orsia_instrument.level1.calibration",
+        "orsia_instrument.acquisition.reads",
+        "orsia_instrument.selection",
         "orsia_inverse",
         "orsia_inverse.fit",
         "orsia_inverse.information",
         "orsia_inverse.model",
-        "orsia_observations",
         "orsia_registration",
         "orsia_registration.views",
         "orsia_radiative",

@@ -10,7 +10,7 @@ from orsia_foundations.indexing import checked_positions
 from orsia_foundations.measurement import MeasurementSpace
 from orsia_foundations.radiometry import PredictionStatus
 
-from .reads import MeasurementStatus
+from .acquisition.reads import MeasurementStatus
 
 if TYPE_CHECKING:
     from orsia_foundations.arrays import Float64Vector, MaskVector, UInt8Vector
@@ -21,10 +21,10 @@ if TYPE_CHECKING:
     from orsia_geometry.remap.grids.affine import RasterGrid
     from orsia_geometry.sights import GroundLocations
 
-    from .acquisition import Acquisition
+    from .acquisition.reads import DetectorReads
+    from .acquisition.scheduling import ReadSchedule
     from .errors import JointErrors
-    from .reads import DetectorReads
-    from .scheduling import ReadSchedule
+    from .simulation.prediction import Acquisition
 
 
 @dataclass(frozen=True, slots=True)
