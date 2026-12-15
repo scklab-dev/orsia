@@ -217,7 +217,11 @@ A read can arrive and still be unusable. The detector might have saturated, for 
 
 If you removed the gap and paired the two remaining radiances with the first two positions in the schedule, you would put the zero in the wrong place. Each position identifies a detector, row, column and set of exposure times. To find the ground location, you also need the camera’s viewing direction and pose at the time of observation.
 
-For a filter imager, `detector_projection(camera)` maps a row and column to a viewing direction. For a slit spectrometer, specify `wavelength_nm` because dispersion shifts the image along the detector. Pass the projection as `detector` to `detector_to_ground` in [Orsia Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time). Geometry uses the pose to trace the ray to the surface.
+Use `detector_projection(camera)` to map a detector row and column to a viewing direction. If the focal plane has several detectors, you must specify `detector_id`.
+
+For a `FilterBasedImager`, omit `wavelength_nm`. For a `SlitSpectrometer`, dispersion shifts the image along the detector, so supply a finite, positive vacuum wavelength in nm as `wavelength_nm`. For other models, including `TwoBeamInterferometer` and `PartiallySampledInterferometer`, `detector_projection` raises `TypeError` because no built-in projection is available.
+
+Pass the projection as `detector` to `detector_to_ground` in [Orsia Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time). Geometry uses the pose to trace the ray to the surface.
 
 That point locates the nominal ray at one instant. During a scan, the camera moves while the shutter is open, and each pixel receives light from a range of directions. To see whether two bands observed the same area, compare their [ground footprints](../orsia-observations/README.md#check-coverage-of-a-ground-line).
 
@@ -227,7 +231,7 @@ You can now [assemble a band image](../orsia-observations/README.md#band-placeme
 
 ### Choose a spectral model
 
-`GenericCamera` combines the entrance optics, an optical model and a focal plane array. Choose the model according to what changes the spectrum that reaches a pixel.
+`GenericCamera` combines the entrance optics, an optical model and a focal plane array. Choose the model according to what changes the spectrum that reaches a pixel. `FixedFilterImager`, `LinearVariableFilterImager` and `FabryPerotImager` all derive from `FilterBasedImager`.
 
 | Optical configuration | Model | Effect on the measurement |
 | --- | --- | --- |

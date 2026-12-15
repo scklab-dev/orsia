@@ -66,7 +66,9 @@ The evaluator samples isolated lines at grid points, without bin averaging. This
 
 Use `read_mt_ckd_water_continuum` from `orsia_data.products.spectroscopy` to load the native AER reference as a `WaterContinuumReference` with a temperature range you specify. For interval selection, call `open_mt_ckd` with the same temperature range. Its `water_continuum` method returns a `WaterContinuumReference`. The `wavenumbers_cm1` axis includes the extra knots required by `orsia_spectroscopy.continuum.continuum_window`. The application verifies and records the reference edition.
 
-Pass the reference, a positive vacuum wavenumber `SpectralGrid` in cm⁻¹, and a `(layer,)` vector of supported temperatures in K to `evaluate_mt_ckd_water_continuum` from `orsia_spectroscopy`. It returns `(self_coefficients, foreign_coefficients)`, each in `(layer, spectral_point)` order and m⁵ per molecule squared. The foreign coefficients use the standard `for_absco_ref` table. The aerosol-influenced closure table is excluded.
+Pass the reference, a positive vacuum wavenumber `SpectralGrid` in cm⁻¹, and a nonempty `(layer,)` vector of supported temperatures in K to `evaluate_mt_ckd_water_continuum` from `orsia_spectroscopy`. Both `grid.points` and `temperature_k` must use `float64`, even when the atmospheric profile uses `float32`.
+
+The function returns `(self_coefficients, foreign_coefficients)`, each in `(layer, spectral_point)` order and m⁵ per molecule squared. The foreign coefficients use the standard `for_absco_ref` table. The aerosol-influenced closure table is excluded.
 
 Supply temperatures within the reference range. Wavenumber interpolation needs one extra knot on each side: every point must fall between the second and penultimate native knots, inclusively. For the native 4.3 table this limits positive queries to 19,990 cm⁻¹. The calculation rejects extrapolation and negative or nonfinite interpolated values.
 

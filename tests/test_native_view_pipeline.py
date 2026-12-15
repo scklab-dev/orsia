@@ -13,6 +13,7 @@ from orsia_foundations.measurement import MeasurementSpace
 from orsia_geometry.footprints import CoverageStatus, PixelFootprints, PixelFootprintStatus
 from orsia_geometry.grids import CenterGrid, RasterGrid
 from orsia_geometry.sampling import (
+    AreaOverlap,
     Bilinear,
     SamplingStatus,
     TargetToSourceMap,
@@ -30,7 +31,7 @@ from orsia_observations.coaddition import coadd, coadd_coefficients
 from orsia_observations.measure import compose_response, stack_read_projections
 from orsia_observations.placement import ImagePlacement
 from orsia_observations.selection import MeasurementSelection, select_measurements
-from orsia_observations.spatial import resample, resample_by_overlap
+from orsia_observations.spatial import resample
 from orsia_registration.direct import NormalizedCrossCorrelation
 from orsia_registration.estimation import ImageView
 from orsia_registration.transforms import FitRejection, PixelBounds, TransformEstimate
@@ -117,9 +118,7 @@ def test_native_remapping_separates_working_view_domain_and_contributors():
         ImagePlacement(shape),
     )
     target = ImagePlacement((2, 2))
-    result = resample(
-        band, target=target, method=lambda data, admit: Bilinear(data, admit=admit, mapping=mapping)
-    )
+    result = resample(band, target=target, interpolator=Bilinear(mapping)).band
     assert result.placement is target
     np.testing.assert_array_equal(result.values_rc, [[np.nan, np.nan], [values[3, 5], np.nan]])
     assert result.status_rc[1, 1] == MeasurementStatus.MASKED_SOURCE
@@ -180,8 +179,8 @@ def test_imported_native_centres_to_map_without_schedule_or_response():
         source,
         target=target,
         source_admit_rc=support,
-        method=lambda data, admit: Bilinear(data, admit=admit, mapping=mapping),
-    )
+        interpolator=Bilinear(mapping),
+    ).band
     assert result.placement is target and result.response is None and result.errors is None
     assert result.values_rc.dtype == np.float32
     np.testing.assert_array_equal(result.values_rc, [[np.nan, 14.5], [15.5, 17.5]])
@@ -209,7 +208,10 @@ def test_imported_band_by_surface_uses_the_same_admission_for_means_and_coverage
     )
     target_grid = RasterGrid(crs, (2, 0, 0, 0, 1, 0), (1, 1))
     target = ImagePlacement(target_grid.shape, target_grid)
-    result, coverage = resample_by_overlap(band, source=source, target=target, area_crs=crs)
+    overlap = AreaOverlap(source=source, area_crs=crs)
+    sampled = resample(band, target=target, interpolator=overlap)
+    result, coverage = sampled.band, sampled.coverage
+    assert coverage is not None
     assert (
         result.placement is target
         and result.response is None
@@ -220,13 +222,14 @@ def test_imported_band_by_surface_uses_the_same_admission_for_means_and_coverage
     assert coverage.known_union_m2.item() == 1 and np.isnan(coverage.fraction_rc.item())
     assert coverage.status_rc.item() == CoverageStatus.INCOMPLETE
 
-    result, coverage = resample_by_overlap(
+    restricted = resample(
         band,
-        source=source,
         target=target,
-        area_crs=crs,
+        interpolator=overlap,
         source_admit_rc=np.array([[True, True, False]]),
     )
+    result, coverage = restricted.band, restricted.coverage
+    assert coverage is not None
     assert result.values_rc.item() == 8 and result.status_rc.item() == MeasurementStatus.VALID
     assert coverage.fraction_rc.item() == 0.5
 
@@ -342,10 +345,8 @@ def test_shared_read_through_remap_coaddition_and_derived_estimation():
         resample(
             assemble_band(native, source, rows),
             target=target,
-            method=lambda data, admit, mapping=mapping: Bilinear(
-                data, admit=admit, mapping=mapping
-            ),
-        )
+            interpolator=Bilinear(mapping),
+        ).band
         for rows, mapping in zip(source_rows, maps, strict=True)
     )
     left, right = (band.read_projection for band in aligned_bands)
@@ -456,11 +457,7 @@ def _replay_registration_and_coaddition(reference, moving, reference_valid, esti
         mapping = TargetToSourceMap(
             coords, np.zeros(target.shape_rc, dtype=np.uint8), source.shape_rc
         )
-        return resample(
-            band,
-            target=target,
-            method=lambda data, admit: Bilinear(data, admit=admit, mapping=mapping),
-        )
+        return resample(band, target=target, interpolator=Bilinear(mapping)).band
 
     a = aligned(reference, reference_valid, target_rc)
     estimate = estimator.estimate(

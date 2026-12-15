@@ -38,7 +38,7 @@ The cells capture about 1.78 kg. Reflection keeps mass above `z = 0`, but some m
 
 ## Choose the release and the ground boundary
 
-- **Snapshot.** Give `GaussianPuffs` one mass, an `(x, y, z)` centre and a 3 by 3 covariance per puff. Use `boundary="free"` for unbounded space or `"reflecting"` for reflection at `z = 0`.
+- **Snapshot.** Give `GaussianPuffs` one mass, an `(x, y, z)` centre and a 3 by 3 covariance per puff. Use `boundary="free"` for unbounded space or `boundary="reflecting"` for reflection at `z = 0`. With reflection, every centre must have `z ≥ 0` and both the `xz` and `yz` covariances must be exactly zero. Otherwise the constructor raises `ValueError`.
 - **Release history.** Pass `PuffReleases` from `orsia_dispersion.puffs.population`, increasing output times, wind and diffusivity functions and `PuffTransportSettings` to `simulate_puffs` in `orsia_dispersion.puffs.simulation`. Use one time origin in seconds. Each output pairs a snapshot with mass, integration and forcing diagnostics. Apply `pixel_layer_moments` to each snapshot separately.
 - **Steady source.** Pass a `StationaryGaussianPlume` from `orsia_dispersion.stationary` to the same integration function. Align x downwind and y across the wind. This model assumes class D stability.
 

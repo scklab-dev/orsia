@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="238" viewBox="0 0 800 238" role="img" aria-labelledby="description">
+  <desc id="description">For the first selected measurement, cell 1, only the first exposure contributes. For the second, cell 0, the weights are one quarter and three quarters. The two exposure windows remain separate. Their durations are schematic.</desc>
+  <rect width="800" height="238" rx="12" fill="#f1f6f9"/>
+  <g font-family="Arial, sans-serif" font-size="17" text-anchor="middle" fill="#133752">
+    <g font-weight="bold" font-size="18">
+      <text x="96" y="34">Selection</text>
+      <text x="312" y="34">Effective weights</text>
+      <text x="618" y="34">Contributing intervals</text>
+    </g>
+    <path d="M22 116H778" stroke="#c6d6e0"/>
+    <g font-weight="bold">
+      <text x="96" y="72">Cell 1</text>
+      <text x="96" y="149">Cell 0</text>
+    </g>
+    <text x="96" y="95">y[0] = 10</text>
+    <text x="96" y="172">y[1] = 13</text>
+    <!-- Each full bar is 240 units wide. The interval widths have a separate scale. -->
+    <g fill="#1d577e">
+      <rect x="192" y="56" width="240" height="42"/>
+      <rect x="192" y="133" width="60" height="42"/>
+      <rect x="478" y="56" width="108" height="42"/>
+      <rect x="478" y="133" width="108" height="42"/>
+    </g>
+    <g fill="#08776c">
+      <rect x="252" y="133" width="180" height="42"/>
+      <rect x="650" y="133" width="108" height="42"/>
+    </g>
+    <g fill="white" font-weight="bold">
+      <text x="312" y="83">First: 1</text>
+      <text x="222" y="160">1/4</text>
+      <text x="342" y="160">Second: 3/4</text>
+      <text x="532" y="83">First</text>
+      <text x="532" y="160">First</text>
+      <text x="704" y="160">Second</text>
+    </g>
+    <text x="704" y="83" fill="#556879">Missing read</text>
+    <text x="618" y="160">Gap</text>
+    <path d="M467 191H769m-10 -5 10 5 -10 5" fill="none" stroke="#375770" stroke-width="2"/>
+    <text x="618" y="218">Time (schematic)</text>
+    <text x="312" y="218">Weights sum to 1</text>
+  </g>
+</svg>

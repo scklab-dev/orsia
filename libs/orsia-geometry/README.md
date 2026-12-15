@@ -94,15 +94,28 @@ Keep `valid` for measured values separate from `geolocation_valid` for positions
 
 Bilinear interpolation requires all neighbours with nonzero weights to be valid. Nearest sampling selects one native centre, rounding ties towards the larger row or column. Neither method extrapolates across a geolocation gap or averages over area. Use `with_stencils=True` to get the coefficients alongside the raster.
 
-Image and footprint remapping return read-only `values` and int8 `status` arrays with `grid.shape` in `(row, column)` order. The raster stores each final value in the source dtype, float32 or float64. To obtain a float64 raster from float32 values, convert the source values to float64 before remapping. `RemapStatus.OK` marks a finite value; all other codes have `NaN`. `RemapStatus` and `GeolocationStatus` are separate enums.
+`resample_geolocated_image` and `grid_by_footprint_overlap` return read-only `values` and `status` arrays with `grid.shape` in `(row, column)` order. The raster stores each final value in the source dtype, float32 or float64. To obtain a float64 raster from float32 values, convert the source values to float64 before remapping. `RemapStatus.OK` marks a finite value; all other codes have `NaN`. `RemapStatus` and `GeolocationStatus` are separate enums.
 
 For built-in image methods, `OUT_OF_FIELD` marks no matching source position, including a geolocation gap; `AMBIGUOUS` marks several matching native positions; `INDETERMINATE` marks a coordinate-local CRS transformation failure or an exact polar target; `INVALID_SAMPLE` marks an invalid required neighbour. When the best CRS transformation requires an unavailable PROJ grid, resampling raises `ValueError` with the PROJ diagnostic. With `with_stencils=True`, both built-in methods also return `ImageStencils`. Use `contributors(row, column)` to read the nonzero coefficients actually applied, indexed in native C order. Failed targets have no terms. Image terms have no overlap area.
+
+### Interpret resampling status codes
+
+Choose the enum that belongs to the function that produced the status. The same integer can mean different things in the two modules.
+
+| Module | Operations | Status enum | Array dtype | Code `2` |
+| --- | --- | --- | --- | --- |
+| `orsia_geometry.remap` | `resample_geolocated_image`, `sample_on_reference`, `grid_by_footprint_overlap` | `remap.status.RemapStatus` | `int8` | `INVALID_SAMPLE` |
+| `orsia_geometry.sampling` | `positions_between_grids`, `resample` with `Bilinear`, `Nearest` or `AreaOverlap` | `sampling.SamplingStatus` | `uint8` | `SOURCE_GAP` |
+
+For a `BandImage`, [Observations](../orsia-observations/README.md#change-grids) supplies the values, masks and grids. For an array, call `interpolator.prepare(values, admit=mask)` with the source values and a Boolean mask of the same shape. For `AreaOverlap`, also pass a `RasterGrid` as `target_grid` to `prepare` unless you configured explicit `target_cells`.
+
+Pass the prepared interpolator to `sampling.resample` to get a matrix of values and a flat status vector in C order. Reshape the vector to the matrix shape before indexing it by row and column.
 
 ## Sample using a reference-to-source pixel map
 
 After [registration](../orsia-registration/README.md), import `sample_on_reference` from `orsia_geometry.remap.image.resampling`. Call `sample_on_reference(values, valid, source_rc)` with a map from reference pixels to fractional native `(row, column)` positions. Supply `source_rc` of shape `(R, C, 2)` in reference order, with integers addressing native centres. No CRS transformation or inverse map is needed. The function accepts `method="bilinear"` or `method="nearest"` with the same value rules as above, and can retain the exact terms with `with_stencils=True`. `ImageSamples` holds the reference-shaped values and statuses, with `INDETERMINATE` for nonfinite positions and `OUT_OF_FIELD` for finite positions outside the native centre rectangle.
 
-For band processing on an explicit target frame, use `orsia_geometry.sampling.TargetToSourceMap`. A prepared `Bilinear` or `Nearest` interpolator evaluates target row slices and exposes the same nonzero coefficients as float64 CSR rows. An unadmitted pixel required by a stencil makes the target unavailable; the operation does not substitute neighbours or renormalize the remaining weights.
+For an explicit target frame, pass an `orsia_geometry.sampling.TargetToSourceMap` to `Bilinear(mapping)` or `Nearest(mapping)`. After preparation, `evaluate` samples target row slices and `coefficients` returns the corresponding nonzero weights as float64 CSR rows. An unadmitted pixel required by a stencil makes the target unavailable; the operation does not substitute neighbours or renormalize the remaining weights.
 
 `orsia_geometry.grids.CenterGrid` stores WGS84 latitude and longitude in degrees. `CenterGrid.from_raster` transforms affine half-pixel centres. `positions_between_grids` inverts the native mesh in a caller-selected horizontal CRS and returns the map and the source geometry mask. Geometry and radiometric admission remain separate. With incomplete source geometry, an unmatched target gives `SOURCE_GAP` because the known mesh cannot establish that the target is outside the full source domain.
 

@@ -1,5 +1,6 @@
 """Resample band values and available capabilities on an explicit target placement."""
 
+from dataclasses import dataclass
 from math import prod
 from typing import TYPE_CHECKING, cast
 
@@ -7,8 +8,7 @@ import numpy as np
 from scipy.sparse import csr_array, vstack
 
 from orsia_foundations.measurement import MeasurementSpace
-from orsia_geometry.grids import RasterGrid
-from orsia_geometry.sampling import AreaOverlap, LinearInterpolator
+from orsia_geometry.sampling import CoverageInterpolator, LinearInterpolator
 from orsia_geometry.sampling import resample as sample_values
 from orsia_instrument.reads import MeasurementStatus
 
@@ -17,11 +17,9 @@ from .measure import ErrorAssumption, ReadProjection, compose_response, project_
 from .temporal_support import mapped_support
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from orsia_foundations.arrays import FloatDenseMatrix, MaskRC
-    from orsia_geometry.footprints import AreaCoverage, PixelFootprints
-    from orsia_geometry.sampling import Interpolator
+    from orsia_geometry.footprints import AreaCoverage
+    from orsia_geometry.sampling import InterpolationMethod
 
     from .placement import ImagePlacement
 
@@ -41,26 +39,42 @@ _STATUS = np.array(
 )
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class ResamplingResult:
+    """Resampled measurements and optional coverage in target row and column order.
+
+    Attributes:
+        band: Band on the requested placement, in source units and precision.
+        coverage: Target cell and union areas in square metres, or `None` for
+            methods without area coverage. An unknown fraction is `NaN`.
+    """
+
+    band: BandImage
+    coverage: AreaCoverage | None
+
+
 def resample(
     band: BandImage,
     *,
     target: ImagePlacement,
-    method: Callable[[FloatDenseMatrix, MaskRC], Interpolator],
+    interpolator: InterpolationMethod,
     source_admit_rc: MaskRC | None = None,
-) -> BandImage:
-    """Prepare `method` on this band's values and admission and sample the target frame.
+) -> ResamplingResult:
+    """Sample `band` on `target` with the geometry configured by `interpolator`.
 
-    The caller aligns the geometry retained by `method` to `band` and `target`. An
-    optional `source_admit_rc` restricts the band admission. Only a fixed linear
+    Align maps and explicit footprints with their respective image placements.
+    The optional Boolean `source_admit_rc` restricts `band.valid_rc` for values,
+    coefficients and coverage alike. Only a fixed linear
     interpolator can transfer the available response, errors, flags and time support.
     A nonzero linear contributor with incomplete support marks its output row
     incomplete without changing the value or admission. Without contributor
     information, the interpolator's sampling status does not establish source quality.
 
     Returns:
-        A band in source precision on the same `target` instance.
+        The band on the same `target` instance and coverage when available.
     Raises:
-        ValueError: Admission, interpolator shapes or values and coefficients disagree.
+        ValueError: Invalid geometry or admission, inconsistent shapes or precision,
+            or coefficients that disagree with the admission or sampled values.
     """
     admit = band.valid_rc
     if source_admit_rc is not None:
@@ -68,19 +82,21 @@ def resample(
             raise ValueError("additional admission must be a Boolean mask of the source shape")
         admit = admit & source_admit_rc
         admit.setflags(write=False)
-    interpolator = method(band.values_rc, admit)
+    prepared = interpolator.prepare(
+        band.values_rc, admit=admit, source_grid=band.placement.grid, target_grid=target.grid
+    )
     shape = target.shape_rc
-    if interpolator.source_shape != admit.shape or interpolator.target_shape != shape:
+    if prepared.source_shape != admit.shape or prepared.target_shape != shape:
         raise ValueError("interpolator must match the source and target placement shapes")
-    values, codes = sample_values(interpolator)
+    values, codes = sample_values(prepared)
     if values.dtype != band.values_rc.dtype:
         raise ValueError("resampling must preserve the source value dtype")
     valid = np.isfinite(values)
     status = _STATUS[codes].reshape(shape)
     flags = np.zeros(shape, dtype=np.uint32)
     response = errors = support = projection = None
-    if isinstance(interpolator, LinearInterpolator):
-        matrix = _validated_operator(interpolator, valid, admit, band.values_rc, values)
+    if isinstance(prepared, LinearInterpolator):
+        matrix = _validated_operator(prepared, valid, admit, band.values_rc, values)
         if (native := band.read_projection) is not None:
             projection = ReadProjection(native.sources, matrix @ native.weights)
         rows = np.flatnonzero(valid.ravel())
@@ -101,7 +117,12 @@ def resample(
         partial = band.status_rc.ravel() == MeasurementStatus.INCOMPLETE_SUPPORT
         partial_weights = cast("csr_array", matrix[:, partial])
         status.ravel()[np.diff(partial_weights.indptr) > 0] = MeasurementStatus.INCOMPLETE_SUPPORT
-    return BandImage(
+    coverage = None
+    if isinstance(prepared, CoverageInterpolator):
+        coverage = prepared.coverage(slice(0, shape[0]))
+        if coverage.status_rc.shape != shape:
+            raise ValueError("coverage must match the target placement shape")
+    output_band = BandImage(
         band.quantity,
         band.unit,
         values,
@@ -114,49 +135,7 @@ def resample(
         errors,
         projection,
     )
-
-
-def resample_by_overlap(
-    band: BandImage,
-    *,
-    source: PixelFootprints | RasterGrid,
-    target: ImagePlacement,
-    area_crs: str,
-    target_cells: PixelFootprints | None = None,
-    source_admit_rc: MaskRC | None = None,
-) -> tuple[BandImage, AreaCoverage]:
-    """Resample intensive values and report coverage on the same target placement.
-
-    Explicit `target_cells` take precedence over a nominal raster in the target
-    placement. The caller aligns source and target contours with their placements.
-    The value, projected capabilities and coverage use the same source admission.
-
-    Returns:
-        The resampled band and coverage in target row/column order.
-    Raises:
-        ValueError: A target lacks nominal or explicit cells, the source raster
-            differs from the band's raster, or the area inputs violate the
-            interpolation contract.
-    """
-    if isinstance(source, RasterGrid) and isinstance(band.placement.grid, RasterGrid):
-        if source != band.placement.grid:
-            raise ValueError("source raster must match the band's raster placement")
-    if target_cells is not None:
-        cells = target_cells
-    elif isinstance(target.grid, RasterGrid):
-        cells = target.grid
-    else:
-        raise ValueError("area resampling requires explicit target cells or a target raster")
-    prepared = None
-
-    def method(values: FloatDenseMatrix, admit: MaskRC) -> AreaOverlap:
-        nonlocal prepared
-        prepared = AreaOverlap(values, admit=admit, source=source, target=cells, area_crs=area_crs)
-        return prepared
-
-    output = resample(band, target=target, method=method, source_admit_rc=source_admit_rc)
-    assert prepared is not None
-    return output, prepared.coverage(slice(0, target.shape_rc[0]))
+    return ResamplingResult(output_band, coverage)
 
 
 def _validated_operator(

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="322" viewBox="0 0 800 322" role="img" aria-labelledby="description">
+  <desc id="description">Cumulative geometric coverage in the full Toulouse simulation. East is to the right. Through frame 7 neither line has all eight bands. Through frame 8 they cover A and the western 50.78% of B. Through frame 9 they cover both lines to the reported precision.</desc>
+  <!-- Full scan in notebooks/era5_hitran_instrument_responses.ipynb. Each line is 50 m east by 100 m north, at 1.8 drawing units per metre. -->
+  <defs>
+    <pattern id="partial" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" fill="white"/>
+      <path d="M0 10L10 0" stroke="#a9bfce" stroke-width="2"/>
+    </pattern>
+    <g id="lines">
+      <path d="M0 0H180V180H0Z M90 0V180" fill="none" stroke="#133752" stroke-width="2"/>
+      <text x="45" y="-12">A</text><text x="135" y="-12">B</text>
+    </g>
+  </defs>
+  <rect width="800" height="322" rx="12" fill="#f1f6f9"/>
+  <g font-family="Arial, sans-serif" text-anchor="middle" fill="#133752" font-size="18">
+    <g font-weight="bold">
+      <g transform="translate(60 78)">
+        <text x="90" y="-46">Frames 1 to 7</text>
+        <rect width="180" height="180" fill="url(#partial)"/>
+        <use xlink:href="#lines"/>
+      </g>
+      <g transform="translate(310 78)">
+        <text x="90" y="-46">Frames 1 to 8</text>
+        <rect width="180" height="180" fill="url(#partial)"/>
+        <rect width="135.702" height="180" fill="#64c6b5"/>
+        <use xlink:href="#lines"/>
+        <path d="M135.702 0V180" stroke="#08776c" stroke-width="2"/>
+      </g>
+      <g transform="translate(560 78)">
+        <text x="90" y="-46">Frames 1 to 9</text>
+        <rect width="180" height="180" fill="#64c6b5"/>
+        <use xlink:href="#lines"/>
+      </g>
+    </g>
+    <g font-size="17" text-anchor="start">
+      <rect x="60" y="282" width="29" height="20" fill="#64c6b5" stroke="#133752"/>
+      <text x="100" y="298">All eight bands</text>
+      <rect x="274" y="282" width="29" height="20" fill="url(#partial)" stroke="#133752"/>
+      <text x="314" y="298">Fewer than eight bands</text>
+      <text x="560" y="298">East</text>
+      <path d="M609 292H740m-11 -6 11 6 -11 6" fill="none" stroke="#375770" stroke-width="2"/>
+    </g>
+  </g>
+</svg>

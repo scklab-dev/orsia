@@ -100,7 +100,14 @@ print(pressure_layers.altitude_boundaries_m.round())  # [150, 1032, 2515] m
 print(pressure_layers.gas_molecules_m2[:, 0])  # H2O molecules/m²: about [2.21e26, 2.47e26]
 ```
 
-In hydrostatic balance, the pressure drop across a layer is the weight of the air per unit area. Dividing by gravity gives its mass per unit area. Humidity determines how that mass is divided between water vapour and dry air. An optional `PressureGasProfile` supplies the fractions of additional gases in the dry air. Its pressure coordinates and precision must match the positive weather knots. The constructor estimates the thickness of each layer from its pressure ratio, temperature, and humidity, then adds the thicknesses starting at the supplied bottom altitude.
+In hydrostatic balance, the pressure drop across a layer is the weight of the air per unit area. Dividing by gravity gives its mass per unit area. Humidity determines how that mass is divided between water vapour and dry air. The constructor estimates the thickness of each layer from its pressure ratio, temperature, and humidity, then adds the thicknesses starting at the supplied bottom altitude.
+
+For gases other than H2O, supply a `PressureGasProfile` that matches the positive pressure samples and precision of the `PressureProfile`. Set `GasFraction.convention` separately for each gas. Dry air excludes water vapour from the denominator. Total air includes it.
+
+| Fraction | Per unit of dry air | Per unit of total air | `molar_mass_kg_mol` |
+| --- | --- | --- | --- |
+| Mole (mol/mol) | `dry_air_mole` | `total_air_mole` | Omit this argument. |
+| Mass (kg/kg) | `dry_air_mass` | `total_air_mass` | Supply the gas's finite, positive molar mass in kg/mol. |
 
 For `PressureProfile`, `PressureGasProfile` and `LevelAtmosphere`, supply `valid_time` and `location` together as keyword arguments or omit both. Use a timezone-aware time and a [GeographicPoint](../orsia-foundations/README.md#geographic-points). The profiles store the time in UTC and preserve the supplied longitude.
 

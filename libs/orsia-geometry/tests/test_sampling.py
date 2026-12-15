@@ -35,7 +35,8 @@ def mapping():
 def test_order_and_chunks_are_invariant_and_mask_admission_is_strict(kind):
     values = np.array([[0, 4, np.nan], [8, 12, 16]], dtype=np.float32)
     admit = np.isfinite(values)
-    interp = kind(values, admit=admit, mapping=mapping())
+    method = kind(mapping())
+    interp = method.prepare(values, admit=admit)
     second = interp.coefficients(slice(1, 2))
     first = interp.coefficients(slice(0, 1))
     all_weights = vstack((first, second), format="csr")
@@ -49,7 +50,7 @@ def test_order_and_chunks_are_invariant_and_mask_admission_is_strict(kind):
     expected = [[6, 8, 16], [2, 4, np.nan]] if kind is Bilinear else [[12, 8, 16], [4, 4, np.nan]]
     np.testing.assert_array_equal(output, expected)
     np.testing.assert_array_equal(codes, [0, 0, 0, 0, 0, 1])
-    masked = kind(np.ones((2, 3), dtype=np.float64), admit=admit, mapping=mapping())
+    masked = method.prepare(np.ones((2, 3), dtype=np.float64), admit=admit)
     output, codes = resample(masked)
     assert np.isnan(output).all()
     np.testing.assert_array_equal(codes, [3, 3, 3, 3, 3, 1])
@@ -63,7 +64,7 @@ def test_map_status_has_exact_dtype_and_keeps_non_spatial_failure():
     points = coordinates([[[np.nan, np.nan], [0, 1]]])
     m = TargetToSourceMap(points, status([[2, 0]]), (1, 2))
     points[0, 0] = 0
-    interp = Bilinear(coordinates([[2, 5]]), admit=np.ones((1, 2), dtype=np.bool_), mapping=m)
+    interp = Bilinear(m).prepare(coordinates([[2, 5]]), admit=np.ones((1, 2), dtype=np.bool_))
     y, codes = resample(interp)
     np.testing.assert_array_equal(y, [[np.nan, 5]])
     np.testing.assert_array_equal(codes, [SamplingStatus.SOURCE_GAP, SamplingStatus.OK])
@@ -77,9 +78,9 @@ def test_map_status_has_exact_dtype_and_keeps_non_spatial_failure():
         with pytest.raises(ValueError):
             replace(m, **cast(Any, invalid))
     with pytest.raises(ValueError, match="Boolean"):
-        Nearest(coordinates([[1, 2]]), admit=np.ones((2, 1), dtype=np.bool_), mapping=m)
+        Nearest(m).prepare(coordinates([[1, 2]]), admit=np.ones((2, 1), dtype=np.bool_))
     with pytest.raises(ValueError, match="finite"):
-        Nearest(coordinates([[1, np.nan]]), admit=np.ones((1, 2), dtype=np.bool_), mapping=m)
+        Nearest(m).prepare(coordinates([[1, np.nan]]), admit=np.ones((1, 2), dtype=np.bool_))
 
 
 def test_projected_sheared_grid_uses_half_pixels_and_inverts_in_its_own_crs():

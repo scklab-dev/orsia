@@ -1,9 +1,9 @@
-"""Evaluate target-row slices from a prepared native-coordinate interpolator."""
+"""Configure interpolation geometry and evaluate target rows for a source image."""
 
 from dataclasses import dataclass
 from enum import IntEnum
 from math import prod
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, runtime_checkable
 
 import numpy as np
 from pyproj import CRS
@@ -153,6 +153,26 @@ def _locate_projected(source: CenterGrid, target: CenterGrid, crs: CRS):
     return codes, rc, valid_src.reshape(source.shape)
 
 
+class InterpolationMethod(Protocol):
+    """Reusable interpolation geometry, independent of source values and admission."""
+
+    def prepare[P: Float](
+        self,
+        values: FloatDenseMatrix[P],
+        /,
+        *,
+        admit: MaskRC,
+        source_grid: CenterGrid | RasterGrid | None,
+        target_grid: CenterGrid | RasterGrid | None,
+    ) -> Interpolator[P]:
+        """Bind read-only source values and admission to the supplied image grids.
+
+        Returns:
+            A row evaluator in source precision for this call alone.
+        """
+        ...
+
+
 class Interpolator[P: Float](Protocol):
     """Prepared operation receiving target row slices, with no geometry requirement."""
 
@@ -177,6 +197,15 @@ class LinearInterpolator[P: Float](Interpolator[P], Protocol):
 
     def coefficients(self, target_rows: slice, /) -> csr_array:
         """Provide float64 CSR rows on all C-order source columns."""
+        ...
+
+
+@runtime_checkable
+class CoverageInterpolator[P: Float](Interpolator[P], Protocol):
+    """Prepared interpolator that also measures target cell coverage."""
+
+    def coverage(self, target_rows: slice, /) -> AreaCoverage:
+        """Return coverage for the same target rows and admission as `evaluate`."""
         ...
 
 
@@ -207,11 +236,41 @@ def resample[P: Float](interpolator: Interpolator[P]) -> tuple[FloatDenseMatrix[
     return values, status
 
 
-class _PointInterpolator[P: Float]:
-    _method: Literal["bilinear", "nearest"]
+@dataclass(frozen=True, slots=True, eq=False)
+class _PointMethod:
+    mapping: TargetToSourceMap
+    _method: ClassVar[Literal["bilinear", "nearest"]]
 
+    def prepare[P: Float](
+        self,
+        values: FloatDenseMatrix[P],
+        /,
+        *,
+        admit: MaskRC,
+        source_grid: CenterGrid | RasterGrid | None = None,
+        target_grid: CenterGrid | RasterGrid | None = None,
+    ) -> LinearInterpolator[P]:
+        """Snapshot source values and Boolean admission in the map's native order.
+
+        The map already fixes the positions, so neither grid is needed.
+
+        Returns:
+            A row evaluator with fixed coefficients for this admission.
+        Raises:
+            ValueError: Shapes disagree, admission is not Boolean or an admitted value is nonfinite.
+        """
+        return _PointInterpolator(values, admit=admit, mapping=self.mapping, method=self._method)
+
+
+class _PointInterpolator[P: Float]:
     def __init__(
-        self, values: FloatDenseMatrix[P], /, *, admit: MaskRC, mapping: TargetToSourceMap
+        self,
+        values: FloatDenseMatrix[P],
+        /,
+        *,
+        admit: MaskRC,
+        mapping: TargetToSourceMap,
+        method: Literal["bilinear", "nearest"],
     ) -> None:
         require_float_dtype(values.dtype)
         if (
@@ -227,6 +286,7 @@ class _PointInterpolator[P: Float]:
         self._values = _snapshot(values)
         self._admit = _snapshot(admit)
         self._map = mapping
+        self._method = method
 
     @property
     def source_shape(self) -> tuple[int, int]:
@@ -304,19 +364,76 @@ def point_coefficients(
     ), codes
 
 
-class Bilinear[P: Float](_PointInterpolator[P]):
-    """Bilinear interpolation on a map, with complete admission of its nonzero stencil."""
+class Bilinear(_PointMethod):
+    """Interpolate bilinearly when all neighbours with nonzero weight are admitted.
+
+    Attributes:
+        mapping: Target centres in fractional source row and column coordinates.
+    """
 
     _method = "bilinear"
 
 
-class Nearest[P: Float](_PointInterpolator[P]):
-    """Native nearest neighbour; ties round towards the higher index on each axis."""
+class Nearest(_PointMethod):
+    """Select the nearest native centre, rounding ties towards the higher index.
+
+    Attributes:
+        mapping: Target centres in fractional source row and column coordinates.
+    """
 
     _method = "nearest"
 
 
-class AreaOverlap[P: Float]:
+@dataclass(frozen=True, slots=True, eq=False, kw_only=True)
+class AreaOverlap:
+    """Configure area-weighted means and union coverage for intensive quantities.
+
+    Attributes:
+        source: Source footprints in image order or nominal raster cells.
+        area_crs: Projected CRS with axes in metres for planar intersections.
+        target_cells: Explicit target footprints in image order. These take
+            precedence over the nominal cells of the target raster.
+    """
+
+    source: PixelFootprints | RasterGrid
+    area_crs: str
+    target_cells: PixelFootprints | None = None
+
+    def prepare[P: Float](
+        self,
+        values: FloatDenseMatrix[P],
+        /,
+        *,
+        admit: MaskRC,
+        source_grid: CenterGrid | RasterGrid | None = None,
+        target_grid: CenterGrid | RasterGrid | None = None,
+    ) -> _PreparedAreaOverlap[P]:
+        """Snapshot source values and index the footprints admitted by the Boolean mask.
+
+        A source raster must match `source_grid` when both are rasters. Without
+        explicit target footprints, `target_grid` must supply raster cells.
+
+        Returns:
+            A row evaluator with coefficients and coverage for the same admission.
+        Raises:
+            ValueError: Cells are missing, rasters disagree, or the area CRS,
+                shapes, admission or admitted values are invalid.
+        """
+        if isinstance(self.source, RasterGrid) and isinstance(source_grid, RasterGrid):
+            if self.source != source_grid:
+                raise ValueError("source raster must match the band's raster placement")
+        if self.target_cells is not None:
+            cells = self.target_cells
+        elif isinstance(target_grid, RasterGrid):
+            cells = target_grid
+        else:
+            raise ValueError("area resampling requires explicit target cells or a target raster")
+        return _PreparedAreaOverlap(
+            values, admit=admit, source=self.source, target=cells, area_crs=self.area_crs
+        )
+
+
+class _PreparedAreaOverlap[P: Float]:
     """Average intensive values by pairwise area and measure union coverage separately.
 
     Supports must use explicit image shapes or nominal raster cells. All areas

@@ -40,6 +40,15 @@ With one band, a brighter surface can compensate for stronger absorption. Adding
 
 `local_information` needs no observed values. Empty rows or a covariance that cannot be whitened give a reason instead of a rank. The calculation ignores bounds and describes local sensitivity under the assumed noise model.
 
+## Check the measurement covariance
+
+For a nonempty selection, call [`Covariance.whitening`](../orsia-foundations/README.md#covariance-and-signed-bias) on the measurement covariance with the same `min_correlation_eigenvalue_ratio` you plan to use for `fit_state`. Whitening transforms the measurement errors to have identity covariance. The ratio of the smallest to the largest eigenvalue of the correlation matrix must exceed the threshold. A threshold of zero still excludes singular covariance.
+
+On success, `whitening` returns a whitening operator. On failure, it returns a reason string. `fit_state` performs the same check and returns a `FitRejection` with that reason before calling the predictor if whitening fails.
+
+- For `singular_covariance` or `ill_conditioned_covariance`, check for zero variances and redundant or nearly redundant measurements. If you change the selection, apply it in the same order to the observations, predictions, Jacobian rows and both covariance axes.
+- For `whitening_unavailable`, check the covariance representation. Whitening a projected covariance supports at most 512 output coordinates.
+
 ## Retrieve reflectance and depth
 
 **Example: fit the two measurements.** Continue with the predictor, initial state and parameters above. Give `fit_state` the actual covariance for the selected measurements. Here both measurements have the same noise as in the design calculation.
@@ -64,7 +73,15 @@ The observed transmission is `0.2 / 0.4 = 0.5`, so the depth is `-log(0.5)`. In 
 
 `fit_state` starts at `initial` and adjusts the scaled parameters within their bounds to minimize the squared whitened residuals and any quadratic prior penalty. Keep the covariance and measurement rows fixed. The fit checks the step, cost change and gradient against the supplied tolerances. The evaluation budget includes failed predictions. If values or derivatives are unavailable, return `None` from the predictor. The fit stops with `initial_unpredictable` or `trial_unpredictable`.
 
-For a full-rank interior solution, `gauss_newton_covariance` is the inverse local curvature including the prior. The `observation_gain` matrix `G` describes how the fitted state responds to a small change in measurements with covariance `C`. The contribution of measurement noise is `G C Gᵀ`, which can differ from the inverse curvature. These are local diagnostics, not a guarantee of accuracy near the limits of the predictor domain.
+At the fitted state, `data_rank` counts the directions constrained by the scaled, whitened measurement Jacobian. `augmented_rank` includes the prior rows. If only `augmented_rank` reaches the number of parameters, the prior supplies constraints that the measurements alone lack.
+
+Even after convergence, `gauss_newton_covariance` and `observation_gain` are both `None` if the augmented Jacobian lacks full column rank, any bound is active or the numerical calculation of these diagnostics fails.
+
+When available, `gauss_newton_covariance` is the inverse local Gauss-Newton curvature including the prior. The `observation_gain` matrix `G` describes how the fitted state responds to a small change in measurements with covariance `C`. The contribution of measurement noise is `G C Gᵀ`, which can differ from the inverse curvature. These are local diagnostics, not a guarantee of accuracy near the limits of the predictor domain.
+
+## Solve a prepared sparse problem
+
+Use `orsia_inverse.fit.solve_sparse` if your evaluator already returns a NumPy residual vector and a Jacobian in `scipy.sparse.csr_array` format. Include any weighting and prior terms in both outputs. Keep the residual rows fixed and order the columns like the state. Use `float64` for the residual, Jacobian, initial state and bounds. The solver returns a `SparseFitSolution` or `FitRejection` without computing the rank, covariance or gain diagnostics of `fit_state`.
 
 ## Fit local and shared parameters
 

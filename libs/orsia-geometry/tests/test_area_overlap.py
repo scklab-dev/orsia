@@ -68,8 +68,8 @@ def test_areas_for_mean_and_union_are_distinct_and_row_slices_independent():
     src = regions([[box(0, 2, 0, 2)], [box(1, 2, 0, 2)]], shape=(1, 2))
     grid = RasterGrid(CRS, (3, 0, 0, 0, 1, 0), (3, 1))
     values = np.array([[10, 40]], dtype=np.float32)
-    overlap = AreaOverlap(
-        values, admit=np.ones_like(values, dtype=np.bool_), source=src, target=grid, area_crs=CRS
+    overlap = AreaOverlap(source=src, area_crs=CRS).prepare(
+        values, admit=np.ones_like(values, dtype=np.bool_), target_grid=grid
     )
     assert overlap.source is src and overlap.target is grid
     # Ask for coverage first and examine rows in reverse order.
@@ -93,8 +93,9 @@ def test_rotated_nominal_cells_equal_explicit_cells():
     rings = [[[10, 20], [12, 21], [13, 18], [11, 17]], [[12, 21], [14, 22], [15, 19], [13, 18]]]
     explicit = regions([[rings[0]], [rings[1]]], shape=(1, 2))
     source = np.array([[1, 4]], dtype=np.float64)
-    with_grid = AreaOverlap(
-        source, admit=np.array([[True, True]]), source=grid, target=explicit, area_crs=CRS
+    shifted = RasterGrid(CRS, (2, 1, 100, 1, -3, 20), (1, 2))
+    with_grid = AreaOverlap(source=grid, target_cells=explicit, area_crs=CRS).prepare(
+        source, admit=np.array([[True, True]]), target_grid=shifted
     )
     actual, status = resample(with_grid)
     assert_array_equal(actual, source)
@@ -105,12 +106,8 @@ def test_rotated_nominal_cells_equal_explicit_cells():
 def test_shared_overlap_matches_serial_results_when_rows_finish_out_of_order():
     grid = RasterGrid(CRS, (1, 0, 0, 0, 1, 0), (3, 1))
     source = regions([[box(0, 0.5, 0, 2)]], shape=(1, 1))
-    method = AreaOverlap(
-        np.array([[7]], dtype=np.float64),
-        admit=np.array([[True]]),
-        source=source,
-        target=grid,
-        area_crs=CRS,
+    method = AreaOverlap(source=source, area_crs=CRS).prepare(
+        np.array([[7]], dtype=np.float64), admit=np.array([[True]]), target_grid=grid
     )
 
     def evaluate(row):
@@ -150,8 +147,8 @@ def test_incomplete_pieces_mean_and_projection_failure():
         shape=(1, 4),
     )
     values = np.array([[4, 8, np.nan]], dtype=np.float64)
-    method = AreaOverlap(
-        values, admit=np.array([[True, True, False]]), source=src, target=tgt, area_crs=CRS
+    method = AreaOverlap(source=src, target_cells=tgt, area_crs=CRS).prepare(
+        values, admit=np.array([[True, True, False]])
     )
     actual, codes = resample(method)
     assert_array_equal(actual, [[6, np.nan, np.nan, np.nan]])
@@ -167,12 +164,8 @@ def test_incomplete_pieces_mean_and_projection_failure():
     )
     assert np.isnan(coverage.fraction_rc).all()
     crossing = regions([[box(-179, 179, 5, 6)]], crs="EPSG:4326", shape=(1, 1))
-    projection = AreaOverlap(
-        values,
-        admit=np.array([[True, False, False]]),
-        source=src,
-        target=crossing,
-        area_crs="EPSG:3857",
+    projection = AreaOverlap(source=src, target_cells=crossing, area_crs="EPSG:3857").prepare(
+        values, admit=np.array([[True, False, False]])
     )
     assert projection.coverage(slice(0, 1)).status_rc.item() == CoverageStatus.UNRESOLVED_PROJECTION
     geographic = regions([[box(0, 1, 0, 1)]], crs="EPSG:4326", shape=(1, 1))
@@ -213,13 +206,19 @@ def test_reject_inconsistent_overlap_inputs():
     grid = RasterGrid(CRS, (1, 0, 0, 0, 1, 0), (1, 1))
     values = np.array([[3]], dtype=np.float64)
     with pytest.raises(ValueError, match="requires placed"):
-        AreaOverlap(values, admit=np.array([[True]]), source=unplaced, target=grid, area_crs=CRS)
-    with pytest.raises(ValueError, match="source footprint shape"):
-        AreaOverlap(values, admit=np.array([[1]]), source=grid, target=grid, area_crs=CRS)
-    with pytest.raises(ValueError, match="admitted source"):
-        AreaOverlap(
-            values * np.nan, admit=np.array([[True]]), source=grid, target=grid, area_crs=CRS
+        AreaOverlap(source=unplaced, area_crs=CRS).prepare(
+            values, admit=np.array([[True]]), target_grid=grid
         )
+    method = AreaOverlap(source=grid, area_crs=CRS)
+    with pytest.raises(ValueError, match="explicit target cells"):
+        method.prepare(values, admit=np.array([[True]]))
+    with pytest.raises(ValueError, match="source raster"):
+        shifted = RasterGrid(CRS, (1, 0, 1, 0, 1, 0), (1, 1))
+        method.prepare(values, admit=np.array([[True]]), source_grid=shifted, target_grid=grid)
+    with pytest.raises(ValueError, match="source footprint shape"):
+        method.prepare(values, admit=np.array([[1]]), target_grid=grid)
+    with pytest.raises(ValueError, match="admitted source"):
+        method.prepare(values * np.nan, admit=np.array([[True]]), target_grid=grid)
     with pytest.raises(ValueError, match="axes in metres"):
         compare_footprints(unplaced, unplaced, area_crs="EPSG:4326")
     with pytest.raises(ValueError, match="Boolean"):

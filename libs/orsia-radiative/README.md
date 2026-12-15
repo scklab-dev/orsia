@@ -129,7 +129,12 @@ For a [band mean](../orsia-foundations/README.md#band-means), use `orsia_foundat
 
 `orsia_radiative.preparation.prepare_optics` assembles a float64 `AtmosphericOptics` column without choosing a transfer solver. It evaluates `LineAbsorption` references at the receiving column's pressure and temperature. A fixed whole-gas table must match the layer interfaces, pressure, temperature, spectral points, breaks and coverage. Check that the broadening assumptions match as well. Do not select fixed and dynamic coefficients for the same species.
 
-Choose `water="lines_only"` for truncated lines. For MT_CKD, supply `MTCKDWater` with local water-line references and density-product integrals for the receiving column. Radiative adds the continuum once after summing the selected isotopologues. When water is present, missing density products or incompatible line conventions prevent preparation. The paired calculation does not fall back to lines alone.
+If any layer contains water vapour, choose the water absorption inputs to match the model:
+
+- **`water="lines_only"`.** Supply a fixed water table or water lines with `line_convention="truncated"`. Neither requires density-product integrals.
+- **`water=MTCKDWater(...)`.** Supply water lines with [the `mt_ckd_local` convention](../orsia-spectroscopy/README.md#evaluate-hitran-line-cross-sections) in `lines`. Pass the continuum reference and [density-product integrals](../orsia-atmosphere/README.md#prepare-water-continuum-inputs) in `MTCKDWater`. Set `WaterDensityProducts.column` to the same `LayerAtmosphere` instance you pass to `prepare_optics`. If you omit the products or use a copy of the column, `prepare_optics` raises `ValueError`. Radiative adds the continuum once after summing the selected isotopologues.
+
+For a dry column, choose a water model but omit water lines and density products. `MTCKDWater` is incompatible with a fixed water table even for a dry column.
 
 ## Differentiate the transfer
 

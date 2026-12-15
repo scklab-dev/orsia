@@ -191,7 +191,9 @@ For local matches, use `ShiTomasi` to select corners across the reference view. 
 
 ## Use an estimate or handle a rejection
 
-Call `method.estimate(reference, moving, initial=...)` for a complete map or a `FitRejection`. `RegistrationSequence` passes each successful estimate to the next method on the original views. A rejected refinement ends the sequence. Decide explicitly whether the coarse result is usable.
+Call `method.estimate(reference, moving)` for a complete map or a `FitRejection`. Supply `initial` only if the method accepts a starting estimate. `PhaseCorrelation` raises `ValueError` for any `initial` other than `None`.
+
+`RegistrationSequence` passes each successful estimate to the next method on the original views. If you use `PhaseCorrelation`, put it first and omit `initial` when calling the sequence. A rejected refinement ends the sequence. Decide explicitly whether the coarse result is usable.
 
 If you need to inspect individual matches, call the fitter’s `fit` method on `PointCorrespondences`. A successful fit returns `estimate` and `inliers` in pair order. `CorrespondenceCoregistration.estimate` returns only the estimate on success.
 

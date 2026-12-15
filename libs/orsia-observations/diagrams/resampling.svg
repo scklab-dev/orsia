@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="294" viewBox="0 0 800 294" role="img" aria-labelledby="description">
+  <desc id="description">The same target cell crosses four source pixels. On the left the cross marks where to interpolate. On the right each shaded rectangle is the intersection with one source pixel. Larger intersections give valid pixels more weight.</desc>
+  <defs>
+    <path id="grid" d="M0 0H270V180H0Z M90 0V180M180 0V180M0 90H270" fill="none" stroke="#628298" stroke-width="2"/>
+    <rect id="target" x="26" y="33" width="90" height="90" fill="none" stroke="#a33d0b" stroke-width="3"/>
+  </defs>
+  <rect width="800" height="294" rx="12" fill="#f1f6f9"/>
+  <path d="M400 22V272" stroke="#c6d6e0"/>
+  <g transform="translate(65 56)">
+    <rect width="270" height="180" fill="white"/>
+    <use xlink:href="#grid"/>
+    <use xlink:href="#target" stroke-dasharray="7 5"/>
+    <g fill="#1d577e">
+      <circle cx="45" cy="45" r="5"/><circle cx="135" cy="45" r="5"/><circle cx="225" cy="45" r="5"/>
+      <circle cx="45" cy="135" r="5"/><circle cx="135" cy="135" r="5"/><circle cx="225" cy="135" r="5"/>
+    </g>
+    <path d="M62 78H80M71 69V87" stroke="#a33d0b" stroke-width="4"/>
+  </g>
+  <g transform="translate(465 56)">
+    <rect width="270" height="180" fill="white"/>
+    <rect x="26" y="33" width="90" height="90" fill="#8ad6c6"/>
+    <use xlink:href="#grid"/>
+    <use xlink:href="#target"/>
+  </g>
+  <g font-family="Arial, sans-serif" text-anchor="middle" fill="#133752">
+    <g font-size="19" font-weight="bold">
+      <text x="200" y="33">Interpolate at the centre</text>
+      <text x="600" y="33">Average over the footprint</text>
+    </g>
+    <g font-size="17">
+      <text x="200" y="271">Dots: source centres. Cross: target centre.</text>
+      <text x="600" y="271">Shading: area inside the target cell.</text>
+    </g>
+  </g>
+</svg>

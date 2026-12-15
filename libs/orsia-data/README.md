@@ -15,6 +15,7 @@ Use Python 3.14 and install the [extra](pyproject.toml) for your data, such as `
 | [Select a wavelength interval](#solar-irradiance) | LISIRD CSV | `solar` |
 | [Read point heights](#terrain-heights) | Copernicus GeoTIFF | `terrain` |
 | [Select lines or water continuum data](#spectral-lines-and-water-continuum) | HITRAN line list or MT_CKD reference | `spectroscopy` |
+| [Read fixed layer cross sections](#fixed-layer-cross-sections) | Normalized NPZ and layer interface heights | `spectroscopy` |
 | [Find orbital elements by object and epoch](#orbital-elements) | GP OMM JSON or TLE | `orbits` |
 
 Check the returned grid, mask or sample coordinates before using the values. A successful request can cover only part of the desired interval. If a reader rejects the request, [check the reason](#handle-selection-errors) before changing the selection.
@@ -183,9 +184,24 @@ lines = catalogue.spectral_lines(LineRequest(2, 1, (945, 955)))
 print(lines.centre_cm1.size, lines.centre_cm1)
 ```
 
-`LineCatalogue.spectral_lines` returns a `SpectralLineTable` with all centres in the closed interval. An interval within the declared coverage can contain zero lines. An interval outside that coverage raises `MissingCapability`.
+By default, `open_hitran` selects records matching the declared molecule, local isotopologue and closed interval from a larger file. To check a file that should contain only those records, pass `require_matching_records=True`. A different molecule or isotopologue, or a centre outside the declared interval, then raises `InconsistentProduct`. This check cannot detect missing lines.
+
+`LineCatalogue.spectral_lines` returns a `SpectralLineTable` with all centres in the requested closed interval. An interval within the declared coverage can contain zero lines. An interval outside that coverage raises `MissingCapability`.
 
 For the water continuum, use `open_mt_ckd` from the same product module with the valid temperature range in `temperature_range_k`. Its `water_continuum(interval_cm1)` method returns a `WaterContinuumReference` with the knots required for interpolation. The application verifies and records the HITRAN and MT_CKD editions. For local HAPI partition tables, install the `tips` extra. See [Orsia Spectroscopy](../orsia-spectroscopy/README.md) for use of these references.
+
+## Fixed layer cross sections
+
+Use `read_cross_section_table` from `orsia_data.products.spectroscopy` to read a normalized NPZ file without pickle. Supply `species`, `isotopologue` (`None` for the whole gas) and `kind` (`"cross_section"` or `"continuum_excluding_lines"`). The file must contain these arrays:
+
+| NPZ key | Shape | Unit |
+| --- | --- | --- |
+| `wavenumbers_cm1` | `(point,)` | cm⁻¹ |
+| `temperature_k` | `(layer,)` | K |
+| `pressure_pa` | `(layer,)` | Pa |
+| `cross_sections_m2_per_molecule` | `(layer, point)` | m² per molecule |
+
+The file does not specify the layer geometry. Pass `height_edges_m` separately as an increasing vector of `layer + 1` interface heights in metres, bottom first, in the file's layer order. Its dtype (`float32` or `float64`) sets the precision of the returned `LayerCrossSections`. The reader retains the tabulated temperatures and pressures without interpolation. Check that the layers and conditions match before [using a fixed table in Radiative](../orsia-radiative/README.md#prepare-optical-depths-and-irradiance).
 
 ## Orbital elements
 

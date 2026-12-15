@@ -39,9 +39,7 @@ def _align(band, target, positions, *, rejected=False):
     mapping = TargetToSourceMap(
         np.full_like(positions, np.nan) if rejected else positions, codes, band.values_rc.shape
     )
-    return resample(
-        band, target=target, method=lambda y, admit: Bilinear(y, admit=admit, mapping=mapping)
-    ), mapping
+    return resample(band, target=target, interpolator=Bilinear(mapping)).band, mapping
 
 
 @pytest.mark.parametrize("sparse", [False, True])
@@ -52,7 +50,7 @@ def test_coadd_chain_with_shared_map_coordinates_and_reordered_cross_terms(spars
     a0, mapping = _align(a, target, rc)
     b0, _ = _align(b, target, rc)
     rows = slice(0, 1)
-    stencil = Bilinear(a.values_rc, admit=a.valid_rc, mapping=mapping).coefficients(rows)
+    stencil = Bilinear(mapping).prepare(a.values_rc, admit=a.valid_rc).coefficients(rows)
     blend = coadd_coefficients(target, [(a0.valid_rc, 3.0), (b0.valid_rc, 1.0)], rows)
     # One shared map coordinate shifts both repeat maps; the second shifts only A.
     order = np.array([1, 0], dtype=np.intp)

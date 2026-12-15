@@ -15,7 +15,9 @@ Orsia is a Python framework for optical Earth observation. Use Orsia to build a 
 
 **Retrieval.** Your model predicts the selected measurements from surface and atmospheric properties. Orsia adjusts those properties to fit the observations. In the [two-band example](libs/orsia-inverse/README.md#retrieve-reflectance-and-depth), the fit estimates surface reflectance and atmospheric optical depth. For a group of pixels, you can [fit a separate reflectance for each pixel and a shared optical depth](libs/orsia-inverse/README.md#fit-local-and-shared-parameters).
 
-When two image pixels share a detector read, noise in that read affects both pixels. [Propagate the measurement covariance](libs/orsia-observations/README.md#local-uncertainty-on-explicit-axes) through linear resampling and averaging to account for these correlations. Use the resulting covariance to weight the observations in the fit and estimate how much measurement noise contributes to the uncertainty of the retrieved properties.
+When two image pixels share a detector read, noise in that read affects both pixels. [Propagate the measurement covariance](libs/orsia-observations/README.md#local-uncertainty-on-explicit-axes) through linear resampling and averaging to account for these correlations.
+
+If selected pixels are linearly dependent combinations of the same reads, their covariance is singular. [Check whether the fit can whiten the covariance](libs/orsia-inverse/README.md#check-the-measurement-covariance). If `fit_state` reports `singular_covariance`, check for redundant measurements. Apply any revised selection to the observations, predictions and both covariance axes. Once the check passes, use the covariance to weight the observations in the fit and estimate how much measurement noise contributes to retrieval uncertainty.
 
 ## Validate end-to-end instrument performance
 

@@ -147,9 +147,9 @@ def test_native_placement_preserves_absent_read_and_propagates_through_reordered
     target = ImagePlacement((1, 4), RasterGrid("EPSG:4326", (1, 0.1, 5, 0, -1, 1), (1, 4)))
     coords = doubles([[[0, 0.5], [1, 1], [0, 1.5], [np.nan, np.nan]]])
     mapping = TargetToSourceMap(coords, codes([[0, 0, 0, 2]]), placement.shape_rc)
-    result = resample(
-        band, target=target, method=lambda y, mask: Bilinear(y, admit=mask, mapping=mapping)
-    )
+    sampled = resample(band, target=target, interpolator=Bilinear(mapping))
+    assert sampled.coverage is None
+    result = sampled.band
     assert result.placement is target and result.values_rc.dtype == np.float64
     np.testing.assert_array_equal(result.values_rc, [[1.5, -1, np.nan, np.nan]])
     np.testing.assert_array_equal(
@@ -200,11 +200,7 @@ def test_linear_resampling_preserves_incomplete_support_on_contributing_rows():
     )
     coords = doubles([[[0, 0], [0, 2]]])
     mapping = TargetToSourceMap(coords, codes([[0, 0]]), band.placement.shape_rc)
-    mapped = resample(
-        band,
-        target=ImagePlacement((1, 2)),
-        method=lambda y, mask: Nearest(y, admit=mask, mapping=mapping),
-    )
+    mapped = resample(band, target=ImagePlacement((1, 2)), interpolator=Nearest(mapping)).band
     np.testing.assert_array_equal(mapped.values_rc, [[1, 8]])
     np.testing.assert_array_equal(mapped.valid_rc, [[True, True]])
     np.testing.assert_array_equal(
@@ -224,13 +220,18 @@ def test_imported_band_with_third_party_interpolator_keeps_partial_value_and_dro
             assert rows == slice(0, 1)
             return np.array([[1.25, np.nan]], dtype=np.float32), codes([5, 7])
 
-    def factory(source, mask):
-        assert source is band.values_rc and mask.tolist() == [[False, False, True]]
-        return Derived()
+    class CustomMethod:
+        def prepare(self, source, /, *, admit, source_grid, target_grid):
+            assert source is band.values_rc and admit.tolist() == [[False, False, True]]
+            assert source_grid is band.placement.grid and target_grid is target.grid
+            return Derived()
 
     mapped = resample(
-        band, target=target, method=factory, source_admit_rc=np.array([[False, True, True]])
-    )
+        band,
+        target=target,
+        interpolator=CustomMethod(),
+        source_admit_rc=np.array([[False, True, True]]),
+    ).band
     assert mapped.placement is target and mapped.values_rc.dtype == np.float32
     assert mapped.response is None and mapped.errors is None and mapped.temporal_support is None
     np.testing.assert_array_equal(mapped.flags_rc, [[0, 0]])
@@ -248,6 +249,9 @@ def test_linear_operator_requires_the_same_admission_as_values():
         source_shape = (1, 3)
         target_shape = (1, 1)
 
+        def prepare(self, source, /, *, admit, source_grid, target_grid):
+            return self
+
         def evaluate(self, rows):
             return np.array([[5]], dtype=np.float32), codes([SamplingStatus.OK])
 
@@ -255,10 +259,10 @@ def test_linear_operator_requires_the_same_admission_as_values():
             return csr_array(doubles([[0, 1, 0]]))
 
     with pytest.raises(ValueError, match="admitted contributors"):
-        resample(band, target=target, method=lambda *_: Bad())
+        resample(band, target=target, interpolator=Bad())
     coords = doubles([[[0, 2]]])
     map_rc = TargetToSourceMap(coords, codes([[0]]), band.placement.shape_rc)
-    valid = resample(band, target=target, method=lambda y, m: Nearest(y, admit=m, mapping=map_rc))
+    valid = resample(band, target=target, interpolator=Nearest(map_rc)).band
     assert valid.temporal_support is None and valid.values_rc[0, 0] == 8
 
 
@@ -280,9 +284,7 @@ def test_temporal_support_distinguishes_gaps_empty_and_different_epochs():
     )
     coords = doubles([[[0, 0], [0, 0.5], [0, 2]]])
     map_rc = TargetToSourceMap(coords, codes([[0, 0, 0]]), (1, 3))
-    result = resample(
-        band, target=band.placement, method=lambda y, m: Bilinear(y, admit=m, mapping=map_rc)
-    )
+    result = resample(band, target=band.placement, interpolator=Bilinear(map_rc)).band
     s = result.temporal_support
     assert isinstance(s, TemporalSupports)
     np.testing.assert_array_equal(s.epoch_index, [0, -1, 1])
@@ -291,9 +293,7 @@ def test_temporal_support_distinguishes_gaps_empty_and_different_epochs():
         band, temporal_support=replace(support, epoch_index=np.array([0, 1, 1], dtype=np.intp))
     )
     with pytest.raises(ValueError, match="share a UTC epoch"):
-        resample(
-            mixed, target=band.placement, method=lambda y, m: Bilinear(y, admit=m, mapping=map_rc)
-        )
+        resample(mixed, target=band.placement, interpolator=Bilinear(map_rc))
 
 
 def test_coaddition_works_at_fixed_placement_and_requests_joint_error_columns():
