@@ -30,12 +30,12 @@ from orsia_instrument import (
     SlitOptics,
 )
 from orsia_instrument.acquisition.scheduling import ReadSchedule
-from orsia_instrument.simulation.readout import ReadoutLaw
+from orsia_instrument.simulation.readout import ReadoutParameters
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 CAMERA = finite_band_camera(
     FocalPlaneArray.single(
-        Detector("chip", (1, 2), (0.008, 0.008), 0.9, readout=ReadoutLaw(1, 0, 0, 0, 1e7)),
+        Detector("chip", (1, 2), (0.008, 0.008), 0.9, readout=ReadoutParameters(1, 0, 0, 0, 1e7)),
         adc_max_dn=65535,
     )
 )

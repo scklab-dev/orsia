@@ -15,6 +15,7 @@ from orsia_data.errors import AmbiguousSelection, InconsistentProduct, MissingCa
 from orsia_data.sources.reflectance import (
     BandMetadata,
     SurfaceReflectanceBand,
+    snapshot_response,
 )
 from orsia_foundations.bands import BandResponse
 from orsia_geometry.remap.grids.affine import RasterGrid
@@ -39,6 +40,7 @@ _BANDS = {
 @dataclass(frozen=True)
 class _NativeImage:
     metadata: BandMetadata
+    spectral_response: BandResponse[np.float32] | BandResponse[np.float64] | None
     path: Path
     offset: int
     divisor: int
@@ -82,8 +84,9 @@ class Sentinel2L2A:
 
         Returns:
             Dimensionless float32 reflectances, validity mask, window grid and
-            original metadata. Missing and saturated cells contain NaN. No cloud
-            screening, clipping or resampling is applied.
+            original metadata, with the spectral response if supplied at opening.
+            Missing and saturated cells contain NaN. The reader does not screen
+            clouds, clip values or resample pixels.
 
         Raises:
             MissingCapability: No local native image matches the band and tile.
@@ -214,7 +217,7 @@ def _decode(image: _NativeImage, rows: slice, cols: slice) -> SurfaceReflectance
     reflectance = np.full(grid.shape, np.nan, dtype=np.float32)
     np.add(codes, image.offset, out=reflectance, dtype=np.float32, where=valid)
     reflectance /= image.divisor
-    return SurfaceReflectanceBand(reflectance, valid, grid, meta)
+    return SurfaceReflectanceBand(reflectance, valid, grid, image.spectral_response, meta)
 
 
 def _native_image(
@@ -241,13 +244,13 @@ def _native_image(
         datetime.fromisoformat(when) if when is not None else None,
         float(centre) if centre is not None else None,
         "NODATA=0 and SATURATED=65535 excluded; no cloud screening",
-        response,
         _angles(tile, "Mean_Sun_Angle"),
         _angles(tile, f"Mean_Viewing_Incidence_Angle[@bandId='{band_id}']"),
         float(cloud) if cloud is not None else None,
         tile=image.parents[2].name,
     )
-    return _NativeImage(metadata, image, offset, divisor)
+    retained = snapshot_response(response) if response is not None else None
+    return _NativeImage(metadata, retained, image, offset, divisor)
 
 
 def _angles(tile: ET.Element, key: str) -> tuple[float, float] | None:

@@ -31,6 +31,7 @@ from orsia_instrument import (
     PixelAddress,
     ScheduledRead,
     SteppedOPD,
+    regular_frames,
 )
 from orsia_instrument.acquisition.reads import MeasurementStatus as Status
 from orsia_instrument.acquisition.reads import ReadFlag
@@ -53,7 +54,7 @@ from orsia_instrument.instruments import (
     SpectralResponses,
     Swath,
 )
-from orsia_instrument.simulation.readout import AcquisitionNoise, ReadoutLaw
+from orsia_instrument.simulation.readout import AcquisitionNoise, ReadoutParameters
 
 SPAN = TimeInterval(datetime(2026, 1, 1, tzinfo=UTC), 0, 0.02)
 STOP = SpectralCurve(np.array([500, 510], dtype=np.float64), np.ones(2, dtype=np.float64))
@@ -84,7 +85,7 @@ def track(motion=False, offset=0.0):
     return OpticalPoseModel(SPAN, poses)
 
 
-READOUT = ReadoutLaw(1.0, 10.0, 100.0, 2.0, 1e10)
+READOUT = ReadoutParameters(1.0, 10.0, 100.0, 2.0, 1e10)
 
 
 def setup(shape=(1, 1), *, readout=READOUT):
@@ -99,10 +100,19 @@ def setup(shape=(1, 1), *, readout=READOUT):
     )
 
 
-def run(inst, pose=None, scene=None):
+def regular_plan(inst, exposure_s, *, stop_s=SPAN.stop_s):
+    frames = regular_frames(
+        inst.fpa.placement().detector,
+        start_s=SPAN.start_s,
+        stop_s=stop_s,
+        exposure_duration_s=exposure_s,
+    )
+    return AcquisitionPlan(epoch=SPAN.epoch, detector=frames)
+
+
+def run(inst, plan, pose=None, scene=None):
     if scene is None:
         scene = Flat()
-    plan = inst.plan_acquisition(scan_interval=SPAN)
     raw = inst.simulate_l0(scene, plan, pose_track=pose or track())
     a = inst.to_l1a(raw, plan)
     b = inst.to_l1b(a, pose)
@@ -110,18 +120,18 @@ def run(inst, pose=None, scene=None):
 
 
 def test_uniform_restart_and_independent_noise_configuration():
-    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, exposure_s=0.01)
-    raw, a, b = run(inst)
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    plan = regular_plan(inst, 0.01)
+    raw, a, b = run(inst, plan)
     assert len(b.measurements) == 2 and a.unit == "e-"
     np.testing.assert_allclose(b.values, 2.0, rtol=1e-5)
     np.testing.assert_allclose(inst.predict(b, Flat()), 2.0)
     flight = replace(inst, fpa=setup(readout=None)["fpa"], noise_model=None)
-    plan = flight.plan_acquisition(pose_track=track())
     other = flight.to_l1a(raw, plan)
     assert other.samples == a.samples and other.errors.covariance is None
     assert np.all(np.diag(a.errors.covariance) > 0)
     np.testing.assert_array_equal(flight.to_l1b(other).values, b.values)
-    with pytest.raises(ValueError, match="readout law.*chip"):
+    with pytest.raises(ValueError, match="readout parameters.*chip"):
         flight.simulate_l0(Flat(), plan, pose_track=track())
     with pytest.raises(ValueError, match="configuration"):
         inst.to_l1a(replace(raw, configuration="other"), plan)
@@ -148,14 +158,27 @@ def test_uniform_restart_and_independent_noise_configuration():
     np.testing.assert_array_equal(first, acquire(np.random.default_rng(42)))
 
 
+def test_realized_pose_does_not_retime_the_predicted_scan():
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, exposure_s=0.005)
+    plan = inst.plan_acquisition(pose_track=track(motion=True), along_track_gsd_m=5.0)
+    # The realized sight is stationary. Replanning would reject this scan.
+    raw = inst.simulate_l0(Flat(), plan, pose_track=track())
+    assert len(raw.reads.dn) == 2
+    np.testing.assert_array_equal(
+        raw.reads.timing.accumulation_bounds_s, plan.resolve().accumulation_bounds_s
+    )
+
+
 def test_simulated_filter_and_gain_are_independent_of_flight_calibration():
-    nominal = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, exposure_s=0.01)
-    plan = nominal.plan_acquisition(pose_track=track())
+    nominal = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    plan = regular_plan(nominal, 0.01)
     simulated = replace(nominal, filter=OpticalFilter(0.5, band_id="a"))
     raw = simulated.simulate_l0(Flat(), plan, pose_track=track())
     corrected = nominal.to_l1a(raw, plan)
     np.testing.assert_allclose(nominal.to_l1b(corrected, navigation=track()).values, 1, rtol=2e-5)
-    different_gain = replace(nominal, fpa=setup(readout=ReadoutLaw(2, 10, 100, 2, 1e10))["fpa"])
+    different_gain = replace(
+        nominal, fpa=setup(readout=ReadoutParameters(2, 10, 100, 2, 1e10))["fpa"]
+    )
     assert different_gain.to_l1a(raw, plan).samples == corrected.samples
     other = different_gain.simulate_l0(Flat(), plan, pose_track=track())
     np.testing.assert_allclose(other.reads.dn, raw.reads.dn, atol=1)
@@ -166,10 +189,8 @@ def test_thermal_state_belongs_to_the_acquisition():
         def rate_e_s(self, pixel, shutter, temperatures):
             return 100 * temperatures
 
-    inst = FixedFilterImager(
-        **setup(), filter=A, optical_psf=PSF, exposure_s=0.01, thermal_model=Background()
-    )
-    plan = inst.plan_acquisition(pose_track=track())
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, thermal_model=Background())
+    plan = regular_plan(inst, 0.01)
     with pytest.raises(ValueError, match="temperatures"):
         inst.simulate_l0(Flat(), plan, pose_track=track())
     cold = inst.simulate_l0(Flat(), plan, pose_track=track(), temperatures=280)
@@ -182,11 +203,12 @@ def test_mosaic_scan_navigation_rejection_and_partial_product():
         **setup((2, 1)),
         mosaic=MOSAIC,
         optical_psf=PSF,
-        exposure_s=0.01,
         bands=("b", "a"),
         swath=SWATH,
     )
-    raw, a, b = run(inst, track(True))
+    pose = track(True)
+    plan = inst.plan_acquisition(pose_track=pose)
+    raw, a, b = run(inst, plan, pose)
     assert b.measurements[0].complete and b.measurements[0].common_coverage > 0.99
     np.testing.assert_allclose(b.cube, np.full((1, 1, 2), 2.0, dtype=np.float64), rtol=1e-5)
     np.testing.assert_allclose(inst.predict(b, Flat()), 2.0)
@@ -194,8 +216,7 @@ def test_mosaic_scan_navigation_rejection_and_partial_product():
         inst.to_l1b(a)
     assert not inst.to_l1b(a, track(True, 100.0)).measurements[0].complete
     reads = replace(raw.reads, received=np.array([True, False, True, False]))
-    plan = inst.plan_acquisition(scan_interval=SPAN)
-    partial = inst.to_l1b(inst.to_l1a(replace(raw, reads=reads), plan), track(True))
+    partial = inst.to_l1b(inst.to_l1a(replace(raw, reads=reads), plan), pose)
     m = partial.measurements[0]
     assert m.cycle_closed and not m.complete and m.components[1].valid
     assert m.components[0].status == Status.MISSING_READ
@@ -204,13 +225,11 @@ def test_mosaic_scan_navigation_rejection_and_partial_product():
 
 
 def test_snapshot_has_distinct_views_and_retains_unknown_state():
-    inst = MosaicImager(
-        **setup((2, 1)), mosaic=MOSAIC, optical_psf=PSF, exposure_s=0.02, pattern_rc=(2, 1)
-    )
-    raw, a, b = run(inst)
+    inst = MosaicImager(**setup((2, 1)), mosaic=MOSAIC, optical_psf=PSF, pattern_rc=(2, 1))
+    plan = regular_plan(inst, 0.02)
+    raw, a, b = run(inst, plan)
     assert a.samples[0].channel.direction != a.samples[1].channel.direction
     assert len(b.measurements) == 1
-    plan = inst.plan_acquisition(scan_interval=SPAN)
     lost = replace(raw, states=(None, raw.states[1]), through_s=0.01)
     product = inst.to_l1b(inst.to_l1a(lost, plan))
     assert not product.measurements[0].cycle_closed
@@ -227,19 +246,18 @@ def port(col=0, rows=1):
 def test_complementary_port_sign_and_joint_errors(first):
     inst = InterferometricImager(
         **setup((1, 2)),
-        exposure_s=0.02,
         opd_m=80e-9,
         plus_port=port(first),
         minus_port=port(1 - first),
     )
-    raw, a, b = run(inst)
+    plan = regular_plan(inst, 0.02)
+    raw, a, b = run(inst, plan)
     plus, minus = (s.signal / 1e6 for s in a.samples[:: 1 if first == 0 else -1])
     np.testing.assert_allclose(b.values, [plus + minus, plus - minus])
     assert b.values[1] > 0
     np.testing.assert_allclose(inst.predict(b, Flat()), b.values, rtol=1e-4)
     assert b.errors.covariance[0, 1] == pytest.approx((plus - minus) / (0.02 * 1e6))
     flags = np.array([ReadFlag.SATURATED_WELL, 0], dtype=np.uint32)
-    plan = inst.plan_acquisition(scan_interval=SPAN)
     bad = inst.to_l1a(replace(raw, reads=replace(raw.reads, flags=flags)), plan)
     assert bad.samples[1].valid and not inst.to_l1b(bad).measurements[0].complete
     no_k = replace(inst, spectral_responses=SpectralResponses())
@@ -248,11 +266,11 @@ def test_complementary_port_sign_and_joint_errors(first):
 
 def test_selected_steps_and_straddling_exposure():
     law = SteppedOPD(validity=SPAN, switch_times_s=(0.01,), paths_m=(0.0, 1.25e-7))
-    inst = InterferometricImager(**setup(), exposure_s=0.01, opd_m=law, plus_port=port())
-    _, a, b = run(inst)
+    inst = InterferometricImager(**setup(), opd_m=law, plus_port=port())
+    _, a, b = run(inst, regular_plan(inst, 0.01))
     assert [s.channel.opd_m for s in a.samples] == list(law.paths_m)
     assert len(b.measurements) == 1 and b.values[0] > 1.9 * b.values[1]
-    _, mixed, result = run(replace(inst, exposure_s=0.02))
+    _, mixed, result = run(inst, regular_plan(inst, 0.02))
     assert mixed.samples[0].status == Status.AMBIGUOUS and not result.measurements[0].complete
 
 
@@ -267,10 +285,8 @@ def test_successive_psi_follows_focal_plane_gradient():
         pupil_fraction=1.0,
         transmission=STOP,
     )
-    inst = PartiallySampledInterferometer(
-        **setup((2, 1)), exposure_s=0.01, swath=SWATH, bands=(band,)
-    )
-    _, a, b = run(inst, track(True))
+    inst = PartiallySampledInterferometer(**setup((2, 1)), swath=SWATH, bands=(band,))
+    _, a, b = run(inst, regular_plan(inst, 0.01), track(True))
     np.testing.assert_allclose([s.channel.opd_m for s in a.samples], paths * 2)
     assert b.measurements[0].complete and b.values[0] > b.values[1]
     np.testing.assert_allclose(b.values, inst.predict(b, Flat()), rtol=1e-4)
@@ -280,12 +296,10 @@ def test_variable_and_multiorder_retain_separate_pass_samples():
     lvf = LinearVariableFilter(reference_transmission=STOP, axis="y", gradient_nm_per_m=1000.0)
     fabry = FabryPerotFilter(4e-6, 1.25, 0.25, STOP)
     for inst in [
-        LinearVariableFilterImager(
-            **setup(), exposure_s=0.01, swath=SWATH, filter=lvf, optical_psf=PSF
-        ),
-        FabryPerotImager(**setup(), exposure_s=0.01, swath=SWATH, filter=fabry, optical_psf=PSF),
+        LinearVariableFilterImager(**setup(), swath=SWATH, filter=lvf, optical_psf=PSF),
+        FabryPerotImager(**setup(), swath=SWATH, filter=fabry, optical_psf=PSF),
     ]:
-        _, a, b = run(inst, track())
+        _, a, b = run(inst, regular_plan(inst, 0.01), track())
         assert len(b.values) == 2 and b.measurements[0].complete
         np.testing.assert_allclose(b.values, inst.predict(b, Flat()), rtol=1e-4)
         if isinstance(inst, FabryPerotImager):
@@ -297,7 +311,6 @@ def test_variable_and_multiorder_retain_separate_pass_samples():
 def test_slit_coordinate_and_radiance():
     inst = SlitSpectrometer(
         **setup((1, 2)),
-        exposure_s=0.02,
         slit_x_bounds_m=(-5e-6, 5e-6),
         slit_y_bounds_m=(-5e-6, 5e-6),
         reference_detector_rc=(0, 0),
@@ -306,7 +319,7 @@ def test_slit_coordinate_and_radiance():
         dispersion_m_per_nm=5e-6,
         optical_psf=PSF,
     )
-    _, a, b = run(inst)
+    _, a, b = run(inst, regular_plan(inst, 0.02))
     assert [s.channel.wavelength_nm for s in a.samples] == [503.0, 505.0]
     np.testing.assert_allclose(b.values, [2.0, 2.0], rtol=1e-4)
 
@@ -319,12 +332,9 @@ def test_reconstruction_and_spectral_ambiguity():
 
     config = Reconstruction((1.96e6, 2.001e6), 1e4, 1e-9)
     law = SteppedOPD(validity=SPAN, switch_times_s=(0.01,), paths_m=(0.0, 1.01e-5))
-    ft = FourierTransformSpectrometer(
-        **setup(), exposure_s=0.01, sweep=law, plus_port=port(), reconstruction=config
-    )
+    ft = FourierTransformSpectrometer(**setup(), sweep=law, plus_port=port(), reconstruction=config)
     shs = SpatialHeterodyneSpectrometer(
         **setup((1, 3)),
-        exposure_s=0.02,
         reconstruction=config,
         littrow_wavenumber_m_inv=1.95e6,
         littrow_angle_rad=0.25,
@@ -333,17 +343,17 @@ def test_reconstruction_and_spectral_ambiguity():
         transmission=STOP,
         plus_region=SHSPortRegion(row_bounds=(0, 1), column_bounds=(0, 3)),
     )
-    for inst in [ft, shs]:
-        _, a, b = run(inst, scene=LinearDensity())
+    for inst, duration in [(ft, 0.01), (shs, 0.02)]:
+        _, a, b = run(inst, regular_plan(inst, duration), scene=LinearDensity())
         assert b.measurements[0].complete
         np.testing.assert_allclose(b.values, inst.predict(b, LinearDensity()), rtol=0.002)
         np.testing.assert_allclose(b.values, [0.0006, 0.0004], rtol=0.002)
-    _, a, b = run(replace(shs, littrow_wavenumber_m_inv=1.98e6))
+    _, a, b = run(replace(shs, littrow_wavenumber_m_inv=1.98e6), regular_plan(shs, 0.02))
     assert all(b.status == Status.AMBIGUOUS)
 
 
 def test_nondestructive_increments_share_read_noise_and_cancel_shot_covariance():
-    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, exposure_s=0.01)
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
     cycle = CollectionCycle(
         pixel=PixelAddress("chip", 0, 0),
         reset_end_s=0.0,
@@ -364,7 +374,7 @@ def test_nondestructive_increments_share_read_noise_and_cancel_shot_covariance()
 
 
 def test_shared_dark_reference_and_calibration_errors_survive_restart():
-    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, exposure_s=0.005)
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
 
     def errors(t, samples):
         source = ErrorSource(
@@ -379,8 +389,8 @@ def test_shared_dark_reference_and_calibration_errors_survive_restart():
         1.0, 10.0, 0.0, dark_ids=(0,), subtract_dark=((1, 0), (2, 0), (3, 0)), errors=errors
     )
     inst = replace(inst, detector_calibration=cal, noise_model=DetectorNoise(2.0, False, False))
-    raw, _, _ = run(inst)
-    plan = inst.plan_acquisition(scan_interval=SPAN)
+    plan = regular_plan(inst, 0.005)
+    raw, _, _ = run(inst, plan)
     raw = replace(raw, reads=replace(raw.reads, dn=np.array([13, 53, 63, 73], dtype=np.uint32)))
     a = inst.to_l1a(raw, plan)
     assert [s.signal for s in a.samples] == [3, 40, 50, 60]
@@ -402,14 +412,12 @@ def test_shared_dark_reference_and_calibration_errors_survive_restart():
 
 
 def test_onboard_sum_and_distinct_noise_sources():
-    inst = FixedFilterImager(
-        **setup(), filter=A, optical_psf=PSF, exposure_s=0.01, sums=((0, 1),), scale=2.0
-    )
-    raw, a, b = run(inst)
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, sums=((0, 1),), scale=2.0)
+    plan = regular_plan(inst, 0.01)
+    raw, a, b = run(inst, plan)
     assert len(a.samples) == 1 and raw.reads.dn[1] == 0 and not raw.reads.received[1]
     np.testing.assert_allclose(b.values, 2.0, rtol=1e-5)
     np.testing.assert_allclose(inst.predict(b, Flat()), 2.0)
-    plan = inst.plan_acquisition(scan_interval=SPAN)
     other = replace(
         inst,
         straylight=lambda t, s, p: np.full(2, 100.0, dtype=np.float64),
@@ -421,9 +429,9 @@ def test_onboard_sum_and_distinct_noise_sources():
 
 
 def test_telemetry_counter_alignment_distinguishes_zero_loss_and_uncommanded():
-    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, exposure_s=0.005)
-    raw, _, _ = run(inst)
-    plan = inst.plan_acquisition(scan_interval=SPAN)
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    plan = regular_plan(inst, 0.005)
+    raw, _, _ = run(inst, plan)
     order = np.array([3, 0, 2], dtype=np.int64)
     timing = raw.reads.timing.select(order)
     reads = replace(
@@ -438,7 +446,7 @@ def test_telemetry_counter_alignment_distinguishes_zero_loss_and_uncommanded():
     assert a.samples[0].signal == -10.5 and a.samples[1].status == Status.MISSING_READ
     assert a.samples[2].signal == 4.5 and a.samples[3].signal == pytest.approx(-0.5)
     with pytest.raises(ValueError, match="uncommanded"):
-        inst.to_l1a(subset, inst.plan_acquisition(scan_interval=replace(SPAN, stop_s=0.01)))
+        inst.to_l1a(subset, regular_plan(inst, 0.005, stop_s=0.01))
 
 
 def test_mosaic_registers_a_surface_edge_across_frames_and_bands():
@@ -455,14 +463,13 @@ def test_mosaic_registers_a_surface_edge_across_frames_and_bands():
         **setup((2, 2)),
         mosaic=mosaic,
         optical_psf=PSF,
-        exposure_s=0.01,
         bands=("b", "a"),
         swath=swath,
     )
     pose = track(True)
     plan = inst.plan_acquisition(pose_track=pose)
     predicted = inst.planned_coverage(plan, pose)
-    _, a, b = run(inst, pose, Edge())
+    _, a, b = run(inst, plan, pose, Edge())
     np.testing.assert_allclose(predicted, 1, atol=1e-6)
     np.testing.assert_allclose(b.cube, [[[1, 1], [3, 3]]], rtol=1e-5)
     assert all(m.complete and m.cycle_closed for m in b.measurements)
@@ -474,15 +481,14 @@ def test_product_coaddition_rejects_lost_repetition_from_both_sums():
         **setup((2, 1)),
         mosaic=MOSAIC,
         optical_psf=PSF,
-        exposure_s=0.005,
         bands=("a", "b"),
         swath=SWATH,
     )
     pose = track(True)
-    raw, _, _ = run(inst, pose)
+    plan = inst.plan_acquisition(pose_track=pose, along_track_gsd_m=2.5)
+    raw, _, _ = run(inst, plan, pose)
     good = raw.reads.received.copy()
     good[0] = False
-    plan = inst.plan_acquisition(scan_interval=SPAN)
     a = inst.to_l1a(replace(raw, reads=replace(raw.reads, received=good)), plan)
     b = inst.to_l1b(a, pose)
     np.testing.assert_allclose(b.values, 2.0, rtol=1e-5)
@@ -507,9 +513,9 @@ def test_coordinate_covariance_and_shared_source_signal_cross_terms():
 
 def test_shared_scale_errors_propagate_to_both_signed_components():
     inst = InterferometricImager(
-        **setup((1, 2)), exposure_s=0.02, opd_m=80e-9, plus_port=port(0), minus_port=port(1)
+        **setup((1, 2)), opd_m=80e-9, plus_port=port(0), minus_port=port(1)
     )
-    _, a, nominal = run(inst)
+    _, a, nominal = run(inst, regular_plan(inst, 0.02))
     key = ("opd", "m", "instrument")
     uncertainty = JointErrors(
         np.array([1e4], dtype=np.float64),
@@ -553,15 +559,16 @@ def test_reconstruction_preserves_an_isolated_line_and_rejects_repeated_paths():
         paths_m=(0.0, 1e-5, 2e-5, 3e-5, 4e-5),
     )
     inst = FourierTransformSpectrometer(
-        **setup(), exposure_s=0.004, reconstruction=config, sweep=law, plus_port=port()
+        **setup(), reconstruction=config, sweep=law, plus_port=port()
     )
-    _, _, b = run(inst, scene=Line())
+    plan = regular_plan(inst, 0.004)
+    _, _, b = run(inst, plan, scene=Line())
     assert b.measurements[0].complete
     assert axis[np.argmax(b.values)] == center
     np.testing.assert_allclose(b.values, [0, 0, 0.001, 0, 0], atol=2e-6)
     assert np.trapezoid(b.values, dx=width) == pytest.approx(10.0, rel=0.002)
     repeated = replace(law, paths_m=(0.0,) * 5)
-    _, a, failed = run(replace(inst, sweep=repeated), scene=Line())
+    _, a, failed = run(replace(inst, sweep=repeated), plan, scene=Line())
     assert all(sample.valid for sample in a.samples)
     assert np.all(failed.status == Status.RECONSTRUCTION_FAILED)
 
@@ -572,8 +579,8 @@ def test_psi_binds_path_sequence_and_filter_to_each_detector_region():
     b = replace(a, band_id="b", port=port(1), transmission=0.5, paths_m=law.paths_m[::-1])
     args = setup((1, 2))
     args["spectral_responses"] = SpectralResponses(scales={"a": 1e6, "b": 1e6})
-    inst = PartiallySampledInterferometer(**args, exposure_s=0.01, bands=(b, a), swath=SWATH)
-    _, samples, product = run(inst, track())
+    inst = PartiallySampledInterferometer(**args, bands=(b, a), swath=SWATH)
+    _, samples, product = run(inst, regular_plan(inst, 0.01), track())
     assert [s.channel.band for s in samples.samples] == ["a", "b", "a", "b"]
     assert [c.label for c in product.measurements[0].components] == [
         f"{name}:{path}"
@@ -589,9 +596,7 @@ def test_psi_binds_path_sequence_and_filter_to_each_detector_region():
 
 
 def test_mosaic_scan_derives_band_order_and_rejects_mixed_acquisitions():
-    inst = MosaicImager(
-        **setup((2, 1)), exposure_s=0.01, mosaic=MOSAIC, optical_psf=PSF, swath=SWATH
-    )
+    inst = MosaicImager(**setup((2, 1)), mosaic=MOSAIC, optical_psf=PSF, swath=SWATH)
     assert inst.bands == ("a", "b")
     with pytest.raises(ValueError, match="snapshot"):
         replace(inst, pattern_rc=(2, 1))

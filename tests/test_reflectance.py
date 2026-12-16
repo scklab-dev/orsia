@@ -4,20 +4,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from orsia_data.products.sentinel2 import open_sentinel2_l2a
-from orsia_data.sources.reflectance import (
-    BandMetadata,
-    SurfaceReflectanceBand,
-)
+from orsia_data.sources.reflectance import SurfaceReflectanceBand
 from orsia_foundations.bands import BandResponse
 from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
 from orsia_foundations.radiometry import RadianceStatus
 from orsia_geometry.geolocation.paths import LocalSceneFrame, SolarPathGeometry
 from orsia_geometry.remap.grids.affine import RasterGrid
 from orsia_scene.surface import (
-    BandInput,
     ReconstructedSurface,
     ReflectanceMap,
     SyntheticSurface,
@@ -98,29 +95,10 @@ def _memory() -> tuple[SurfaceReflectanceBand, ...]:
             np.full(grid.shape, value, dtype=np.float64),
             np.ones(grid.shape, dtype=np.bool_),
             grid,
-            BandMetadata(
-                str(centre),
-                grid,
-                None,
-                centre,
-                "all valid",
-                _response(centre),
-                uncertainty=0.01,
-            ),
+            spectral_response=_response(centre),
         )
         for centre, value in ((600, 0.2), (700, 0.6))
     )
-
-
-def _reconstruct(inputs: tuple[SurfaceReflectanceBand, ...]) -> ReconstructedSurface:
-    bands = []
-    for band in inputs:
-        response = band.metadata.spectral_response
-        assert response is not None
-        bands.append(BandInput(band.reflectance, band.valid, band.grid, response))
-        band.reflectance[:] = 0
-        band.valid[:] = False
-    return ReconstructedSurface(tuple(bands), linear_at_centroids, lambertian, _FRAME)
 
 
 def _query(surface: ReflectanceMap, east: float, wavelength: float = 655) -> None:
@@ -151,20 +129,25 @@ def test_unchanged_model_with_native_or_synthetic_bands(tmp_path: Path) -> None:
     b04 = product.read_band("B04", cols=slice(2))
     assert b05.grid.shape == (1, 1) and b04.grid.shape == (2, 2)
     red = b04.metadata
+    assert red is not None
     assert red.view_deg == (2, 50) and red.sun_deg == (45, 155)
     assert red.cloud_percent == 7 and red.acquired_at == _TIME
     assert red.uncertainty is None
-    assert red.spectral_response is not None
-    assert not red.spectral_response.grid.points.flags.writeable
-    np.testing.assert_array_equal(red.spectral_response.grid.points, [590, 610])
-    surface = _reconstruct((b05, b04))
+    assert b04.spectral_response is not None
+    assert not b04.spectral_response.grid.points.flags.writeable
+    np.testing.assert_array_equal(b04.spectral_response.grid.points, [590, 610])
+    surface = ReconstructedSurface(
+        (b05, b04), model=linear_at_centroids, directional_model=lambertian, frame=_FRAME
+    )
+    for band in (b05, b04):
+        band.reflectance[:] = 0
+        band.valid[:] = False
     for path in tmp_path.rglob("*.jp2"):
         path.unlink()
     _query(surface, 15)
     _query(surface, 5)
     _query(surface, 25)
     _query(surface, 15, 600)
-    _query(_reconstruct(_memory()), 15)
     _query(
         SyntheticSurface(
             np.array([605, 705], dtype=np.float64),
@@ -175,10 +158,76 @@ def test_unchanged_model_with_native_or_synthetic_bands(tmp_path: Path) -> None:
     )
 
 
+def test_screening_only_removes_valid_cells() -> None:
+    first, second = _memory()
+    first.valid[1, 0] = False
+    keep = np.array([[False, True], [True, True]], dtype=np.bool_)
+    surface = ReconstructedSurface(
+        (first, second),
+        model=linear_at_centroids,
+        directional_model=lambertian,
+        frame=_FRAME,
+        masks=(keep, None),
+    )
+    assert first.valid[0, 0] and keep[1, 0]
+    retained = surface.bands[0]
+    assert retained.metadata is None and retained.band is None
+    assert not retained.reflectance.flags.writeable and not retained.valid.flags.writeable
+    assert retained.spectral_response is not None and first.spectral_response is not None
+    assert not retained.spectral_response.coefficients.flags.writeable
+    assert not np.shares_memory(
+        retained.spectral_response.coefficients, first.spectral_response.coefficients
+    )
+    np.testing.assert_array_equal(retained.reflectance, first.reflectance)
+    keep[:] = True
+    np.testing.assert_array_equal(surface.bands[0].valid, [[False, True], [False, True]])
+    np.testing.assert_array_equal(surface.bands[1].valid, second.valid)
+    _query(surface, 5)
+    _query(surface, 15)
+
+
+def test_screening_requires_one_entry_per_band_on_its_grid() -> None:
+    with pytest.raises(ValueError):
+        ReconstructedSurface(
+            _memory(),
+            model=linear_at_centroids,
+            directional_model=lambertian,
+            frame=_FRAME,
+            masks=(None,),
+        )
+    with pytest.raises(ValueError, match="mask"):
+        ReconstructedSurface(
+            _memory(),
+            model=linear_at_centroids,
+            directional_model=lambertian,
+            frame=_FRAME,
+            masks=(None, np.ones((1, 2), dtype=np.bool_)),
+        )
+
+
+def test_missing_response_without_product_metadata() -> None:
+    first, second = _memory()
+    unknown = SurfaceReflectanceBand(second.reflectance, second.valid, second.grid)
+    with pytest.raises(ValueError, match="band 2.*spectral response"):
+        ReconstructedSurface((first, unknown), linear_at_centroids, lambertian, _FRAME)
+
+
+def test_central_wavelength_cannot_replace_response(tmp_path: Path) -> None:
+    _safe(tmp_path)
+    product = open_sentinel2_l2a(tmp_path, responses={"B04": _response(600)})
+    with pytest.raises(ValueError, match="B05.*spectral response"):
+        ReconstructedSurface(
+            (product.read_band("B04"), product.read_band("B05")),
+            model=linear_at_centroids,
+            directional_model=lambertian,
+            frame=_FRAME,
+        )
+
+
 def test_inspect_without_decoding(tmp_path: Path) -> None:
     _safe(tmp_path)
     for image in tmp_path.rglob("*.jp2"):
         image.write_bytes(b"not an image")
     red, edge = open_sentinel2_l2a(tmp_path).bands
     assert red.centre_nm == 600 and edge.centre_nm == 700
-    assert red.spectral_response is None and edge.view_deg is None
+    assert edge.view_deg is None

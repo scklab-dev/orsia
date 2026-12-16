@@ -120,7 +120,9 @@ Use `product.read_band("B04")` for the whole band. For a window, specify zero-ba
 
 `red.reflectance` contains dimensionless `float32` values in `(row, column)` order. Missing and saturated pixels have `NaN` values and `False` in `red.valid`. The mask does not exclude clouds. Valid values can fall outside [0, 1].
 
-Use `SurfaceReflectanceBand` from `orsia_data.sources.reflectance` for both local and simulated bands. If [Orsia Scene](../orsia-scene/README.md#surface-reflectance) needs a spectral response, supply a `BandResponse` from `orsia_foundations.bands` for each band in the `responses` mapping when opening the product. The reader keeps a read-only copy of each response on its vacuum wavelength grid in nm. The application checks which calibration applies. A central wavelength alone does not specify the response shape.
+For simulated bands, construct `SurfaceReflectanceBand` from `orsia_data.sources.reflectance` with `reflectance`, `valid` and `grid`. The band retains the supplied arrays. Product `metadata` is optional. Without it, `band.band` returns `None`.
+
+[Orsia Scene](../orsia-scene/README.md#surface-reflectance) requires `band.spectral_response` for reconstruction. For a simulated band, pass a `BandResponse` from `orsia_foundations.bands` as `spectral_response`. For Sentinel-2, supply the `responses` mapping by band identifier when opening the product. The reader copies the responses at that point. Each band holds a read-only copy on its vacuum wavelength grid in nm, or `None` if no response was supplied. The application checks which calibration applies. A central wavelength alone does not specify the response shape.
 
 ## Solar irradiance
 

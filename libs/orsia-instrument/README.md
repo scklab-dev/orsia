@@ -20,7 +20,7 @@ Run the Python blocks in order in the [workspace environment](../../DEVELOPMENT.
 
 ### Configure the instrument and plan the exposure
 
-`FixedFilterImager` produces one radiance per pixel per exposure. For simulation, `Detector.readout` supplies the physical `ReadoutLaw` that converts charge to DN. The installed channel sets the inclusive ADC limit `DetectorPlacement.adc_max_dn`. Simulation raises `ValueError` if either is missing for a scheduled detector.
+`FixedFilterImager` produces one radiance per pixel per exposure. For simulation, set `Detector.readout` to a `ReadoutParameters` instance. `digitize()` uses these parameters to convert charge to DN. The installed channel sets the inclusive ADC limit `DetectorPlacement.adc_max_dn`. Simulation raises `ValueError` if either is missing for a scheduled detector.
 
 `DetectorCalibration` supplies the estimates used to convert DN back to electrons. Here the estimates match the simulated detector. Planning and processing ignore `readout`, so you can omit it for recorded data.
 
@@ -40,7 +40,7 @@ from orsia_instrument import (
     gaussian_transmission,
 )
 from orsia_instrument.instruments import DetectorCalibration, FixedFilterImager
-from orsia_instrument.simulation.readout import ReadoutLaw
+from orsia_instrument.simulation.readout import ReadoutParameters
 
 epoch = datetime(2026, 1, 1, tzinfo=UTC)
 interval = TimeInterval(epoch, 0, 0.01)
@@ -49,7 +49,7 @@ objective = SpectralCurve(
     np.array([1640, 1660], dtype=np.float64),
     np.array([0.8, 0.8], dtype=np.float64),
 )
-electronics = ReadoutLaw(
+electronics = ReadoutParameters(
     gain_e_per_dn=2,
     offset_dn=10,
     dark_rate_e_s=0,
@@ -63,29 +63,28 @@ instrument = FixedFilterImager(
     fpa=FocalPlaneArray.single(detector, adc_max_dn=16_383),
     filter=OpticalFilter(profile, band_id="1650"),
     optical_psf=IdealPointImage(),
-    exposure_s=0.01,
     detector_calibration=DetectorCalibration(gain_e_per_dn=2, offset_dn=10, dark_rate_e_s=0),
 )
-plan = instrument.plan_acquisition(scan_interval=interval)
 ```
 
-The interval fits one complete exposure. The resulting `AcquisitionPlan` schedules a single read at 0.01 s after the UTC epoch. Keep `plan` for L1A processing even if you later revise the trajectory.
-
-The pose gives the pupil position in metres and the rotation from the [common optical axes](../orsia-foundations/README.md#optical-axes-and-pupil-pose) to the International Terrestrial Reference Frame (ITRF). Here the rotation columns point east, south and down, respectively. We use the same pose for simulation and navigation so that a pointing error cannot affect the comparison.
+To [plan the scan](#plan-a-scan), supply the predicted optical pose. The pose gives the pupil position in metres and the rotation from the [common optical axes](../orsia-foundations/README.md#optical-axes-and-pupil-pose) to the International Terrestrial Reference Frame (ITRF). Here the pupil starts 500 km above the equator and moves south at 5,000 m/s. The rotation columns point east, south and down at the start of the scan.
 
 ```python
-class FixedPose:
+class ScanPose:
     validity = interval
     earth_frame = "ITRF"
 
     def at(self, t_s):
-        origin = np.array([6878137, 0, 0], dtype=np.float64)
+        origin = np.array([6878137, 0, -5000 * t_s], dtype=np.float64)
         rotation = np.array([[0, 0, -1], [1, 0, 0], [0, -1, 0]], dtype=np.float64)
         return origin, rotation
 
 
-pose = FixedPose()
+pose = ScanPose()
+plan = instrument.plan_acquisition(pose_track=pose, along_track_gsd_m=50.0)
 ```
+
+The central sight travels one 50 m step in 10 ms. The resulting `AcquisitionPlan` schedules one read at 0.01 s after the UTC epoch. We use the same pose for planning, simulation and navigation to exclude pointing errors from the comparison. Keep `plan` for L1A processing even if you later revise the trajectory.
 
 ### Obtain L0
 
@@ -183,7 +182,7 @@ Keep the camera, poses and calibration laws fixed while using a product. To stud
 
 All [instruments](src/orsia_instrument/instruments/__init__.py) implement the same [processing methods](src/orsia_instrument/instruments/base.py). The instrument determines which samples contribute to each measurement and what its components represent.
 
-For regular frames, set `exposure_s` and optionally `period_s`. For a [ground-step scan](#plan-a-scan) with a filter imager or slit spectrometer, omit both and pass the predicted `pose_track` and `along_track_gsd_m` to `plan_acquisition`.
+`instrument.plan_acquisition` requires the predicted optical `pose_track` and schedules [frame starts by ground travel](#plan-a-scan). Set `exposure_s` to fix only the integration time. For a fixed cadence, build an `AcquisitionPlan` separately with `regular_frames` and its `frame_period_s` argument.
 
 | Instrument | Acquisition and L1B components | L1B unit |
 | --- | --- | --- |
@@ -225,8 +224,8 @@ Use this separate interface if you need one image stack per fixed-filter band. I
 
 Configure the camera, exposure duration and optional frame period once. Each frame has one simultaneous reset and one read per selected pixel with the shutter open. By default the mode reads the full detector. A mode with a sparse readout supplies a deterministic `pixels(frame)` rule. `instrument.schedule(interval)` returns the complete read axis for the UTC interval and rejects an empty acquisition.
 
-1. **Obtain telemetry.** For recorded data, decode the acquisition interval, full `DetectorReads` and flight configuration into `FrameTelemetry`. The configuration identifies the `FilterLayout` by block dimensions and band identifiers. Keep lost reads on the schedule with `received=False`. For a simulation, `raw = instrument.simulate(scene, acquisition, rng=rng)` returns the same telemetry. `FrameAcquisition` supplies the acquisition interval and simulated pose. The camera supplies the detector readout laws.
-2. **Supply calibration and navigation.** Bind `RadiometricCalibration` to `raw.reads.timing`. `ReadSensitivity.resolve` defaults to electrons per unit spectral radiance in W m⁻² sr⁻¹ nm⁻¹. Use the estimated pupil poses for navigation. The [Toulouse scan](../../notebooks/era5_hitran_instrument_responses.ipynb) uses identical simulated and estimated poses as a controlled case.
+1. **Obtain telemetry.** For recorded data, decode the acquisition interval, full `DetectorReads` and flight configuration into `FrameTelemetry`. The configuration identifies the `FilterLayout` by block dimensions and band identifiers. Keep lost reads on the schedule with `received=False`. For a simulation, `raw = instrument.simulate(scene, acquisition, rng=rng)` returns the same telemetry. `FrameAcquisition` supplies the acquisition interval and simulated pose. The camera supplies the detector readout parameters.
+2. **Supply calibration and navigation.** Bind `RadiometricCalibration` to `raw.reads.timing`. `ReadSensitivity.resolve` defaults to electrons per unit spectral radiance in W m⁻² sr⁻¹ nm⁻¹. Use the estimated pupil poses for navigation.
 3. **Process the frames.** `l1b = instrument.to_l1b(raw, calibration, navigation)` verifies the detector addresses, read IDs, timing, shutter windows, filter layout, radiance quantity and units before forming bands. A mismatch raises `ValueError`. The mode [calibrates the DN](#process-detector-measurements) and uses navigation to compute the response and ground centres at the exposure midpoints. The default surface is the WGS84 ellipsoid. Set `surface` for terrain and configure `footprint_sampling` for geometric footprints of the active detector area during each exposure.
 
 Each `band = l1b.bands[band_id]` contains the smallest detector rectangle enclosing that band’s scheduled pixels across the acquisition. Each frame uses that same rectangle. The image stacks the rectangles vertically in `l1b.frame_numbers` order. A scheduled pixel contributes its own radiance with unit weight. A lost read keeps its time and position with status `MISSING_READ`. Unscheduled cells and other filters inside the rectangle have status `UNPLACED`. Both kinds of gaps contain `NaN`. The mode preserves separate exposures because adjacent frames can cover different ground.
@@ -237,14 +236,14 @@ Each `band = l1b.bands[band_id]` contains the smallest detector rectangle enclos
 
 ### Absorption contrast by filter
 
-The [instrument notebook](../../notebooks/era5_hitran_instrument_responses.ipynb) compares a wide filter with a mosaic of eight narrow filters. Both cameras observe the same spectrum for about 3.79 ms. The notebook repeats the calculation after adding a synthetic absorption feature that reduces the radiance by 70% at 1649 nm.
+The [instrument notebook](../../notebooks/era5_hitran_instrument_responses.ipynb) compares a wide filter with a mosaic of eight narrow filters. Both cameras observe the same spectrum for about 3.51 ms. The notebook repeats the calculation after adding a synthetic absorption feature that reduces the radiance by 70% at 1649 nm.
 
-The table compares the mean electron counts for the wide filter and the mosaic band with the strongest contrast.
+The table compares the mean electron counts for the wide filter and the mosaic band with the strongest contrast. The losses in electrons use the rounded counts.
 
 | Band | Original spectrum | With absorption | Electrons lost | Fraction lost |
 | --- | ---: | ---: | ---: | ---: |
-| Wide (1650 nm) | 11,566 | 10,190 | 1,376 | 11.9% |
-| Mosaic (1649.375 nm) | 2,188 | 1,292 | 896 | 40.9% |
+| Wide (1650 nm) | 10,716 | 9,441 | 1,275 | 11.9% |
+| Mosaic (1649.375 nm) | 2,027 | 1,198 | 829 | 40.9% |
 
 The narrow band loses about 41% of its signal. The wide filter also passes light at wavelengths where the absorption is weak, so the loss amounts to only 12%. Yet the wide filter collects so much more light that it loses more electrons.
 
@@ -257,7 +256,7 @@ Suppose the only sources of noise are photon noise and read noise of 3 electrons
 
 The [readout model](src/orsia_instrument/simulation/readout.py) draws the number of photoelectrons from a Poisson distribution, so its variance equals the mean count. Each read adds independent noise with a standard deviation of 3 electrons. This estimate neglects dark current, optical background, saturation and digitisation.
 
-Both exposures contribute noise. Their variances add when we subtract the counts, so the standard deviation of the difference is `sqrt(original + with_absorption + 2 * 3²)` electrons. Dividing the loss by that standard deviation gives `1376 / 148 ≈ 9` for the wide filter and `896 / 59 ≈ 15` for the mosaic band.
+Both exposures contribute noise. Their variances add when we subtract the counts, so the standard deviation of the difference is `sqrt(original + with_absorption + 2 * 3²)` electrons. Dividing the loss by that standard deviation gives `1275 / 142 ≈ 9` for the wide filter and `829 / 57 ≈ 15` for the mosaic band.
 
 </details>
 
@@ -289,7 +288,7 @@ print(area[0, 0, 0])  # [1.8e-05 3.6e-05 1.8e-05]
 
 ### Mean photoelectron count
 
-Now expose the pixel for 10 ms. The camera looks straight down at a uniform scene with a spectral radiance of 0.02 W m⁻² sr⁻¹ nm⁻¹ at the entrance pupil. The shutter stays open until the detector reads the pixel.
+Now expose the pixel for 10 ms. The camera scans a uniform scene with a spectral radiance of 0.02 W m⁻² sr⁻¹ nm⁻¹ at the entrance pupil. The shutter stays open until the detector reads the pixel.
 
 ```python
 acquisition = camera.acquisition(
@@ -449,16 +448,17 @@ A reset starts a new accumulation of charge. A shutter opening determines when s
 
 ### Plan a scan
 
-[`orsia_instrument.acquisition.planning.plan_scan`](src/orsia_instrument/acquisition/planning.py) returns an `AcquisitionPlan` for a single-detector `GenericCamera` with a `FilterBasedImager` or `SlitOptics`. Other optical models raise `TypeError`. Supply a smooth Earth-fixed (ITRF) `pose_track` and the nominal ground sampling distances (GSDs) in metres. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
+`instrument.plan_acquisition` delegates ground-step scans to [`plan_scan`](src/orsia_instrument/acquisition/planning.py). The camera must have a single detector and use `FilterBasedImager` or `SlitOptics`. Other optical models raise `TypeError`. Supply a smooth predicted optical `pose_track` in ITRF, including any mirror rotation. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
 
-At the scan midpoint, [Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time) estimates the pupil height `h` in metres and the speed `v` of the nadir point on WGS84 in m/s. Both must be positive. The planner uses these values throughout the scan.
+**Ground travel.** The planner traces the centre of the placed detector or slit onto the WGS84 ellipsoid. It accumulates distance in metres along that trace, including motion after a reversal. It rejects a stationary trace, an invalid interval or a required ray that misses the ellipsoid. This planning model excludes terrain relief.
 
-- **Along track**, the time between frame starts is `along_track_gsd_m / v` seconds. The exposure lasts `(along_track_gsd_m - along_track_gap_m) / v` seconds. The gap is the distance travelled without integration. It defaults to zero and must satisfy `0 <= along_track_gap_m < along_track_gsd_m`. The ground footprints can still overlap.
-- **Across track**, the optics set the pitch. For a filter imager, `pitch_m` is the detector column pitch. For a slit spectrometer, it is the detector row pitch divided by the absolute magnification along the slit. If supplied, `across_track_gsd_m` must match `h * pitch_m / focal_length_m` on the nadir tangent plane to a relative tolerance of `1e-9`. A mismatch raises `ValueError` because changing exposure time cannot change this pitch.
+**Frame starts.** The first exposure starts at the beginning of the interval. Each subsequent frame starts when the centre has travelled one step from the previous start. Set `along_track_gsd_m` to prescribe a positive step in metres. Otherwise the planner projects two rays half a transverse pitch on either side of the centre at each start. The step is the distance between their ground intersections. The transverse pitch is one detector column for a filter imager or one detector row divided by the absolute along-slit magnification for a slit spectrometer.
 
-The first exposure starts at the beginning of the interval. `regular_frames` schedules one read per selected pixel at the end of each complete exposure with the shutter open. The `pixels` argument follows `regular_frames` and defaults to the full detector. If no exposure fits, the plan contains no reads.
+**Exposure ends.** By default, integration ends after the sight travels the step minus `along_track_gap_m`. The gap defaults to zero and must be smaller than each step and nonnegative. With `exposure_s` set, the planner uses that duration in seconds. A nonzero gap or an overlap with the next start raises `ValueError`. A complete exposure can fit even when the next start falls outside the interval.
 
-Call `plan.resolve()` to get the schedule. To configure `FrameImager` directly from the same ground distances, use `orsia_instrument.acquisition.planning.scan_cadence` to obtain the exposure duration and frame period in seconds. Pointing changes at fixed pupil positions leave it unchanged. To find the actual ground spacing and coverage, geolocate the reads with the acquisition poses and terrain.
+**Numerical limits.** The planner bisects time segments to at most 50 ms and at most one sixteenth of the scan duration. It subdivides further if the two half chords exceed the full chord by more than the larger of 10 nm and `1e-10` times the chord length. It adds four thirds of that excess to the chord length to estimate the arc. It finds each first arrival with a bracketed root search on the local distance, scaling the correction with the cube of the partial chord fraction. Distances within 10 nm of a sampled boundary use that boundary time. The pose must vary smoothly enough for the samples to resolve changes of direction. These numerical tolerances do not specify physical pointing accuracy.
+
+The returned `AcquisitionPlan` contains one read per selected pixel at the end of each complete exposure, with the shutter open. `pixels` follows `regular_frames` and defaults to the full detector. If no exposure fits, the plan contains no reads. `plan.resolve()` gives the schedule. Pass the same plan and the realized optical pose to `simulate_l0` to evaluate pointing errors without changing the commanded times.
 
 ### Calculate the difference between interferometer ports
 

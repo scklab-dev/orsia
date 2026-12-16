@@ -1117,6 +1117,7 @@ version = "0.1.0"
 source = { editable = "libs/orsia-scene" }
 dependencies = [
     { name = "numpy" },
+    { name = "orsia-data" },
     { name = "orsia-foundations" },
     { name = "orsia-geometry" },
     { name = "orsia-radiative" },
@@ -1125,6 +1126,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2.3,<3" },
+    { name = "orsia-data", editable = "libs/orsia-data" },
     { name = "orsia-foundations", editable = "libs/orsia-foundations" },
     { name = "orsia-geometry", editable = "libs/orsia-geometry" },
     { name = "orsia-radiative", editable = "libs/orsia-radiative" },

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from orsia_foundations.arrays import Float64Vector
 
     from ..acquisition.scheduling import ReadSchedule
-    from ..simulation.readout import ReadoutLaw
+    from ..simulation.readout import ReadoutParameters
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +92,7 @@ class Detector:
         quantum_efficiency: Electrons per photon incident on the active rectangle,
             as an absolute spectral curve or an explicit constant approximation. A nominal
             full-pixel QE that includes fill-factor loss is a different quantity.
-        readout: Optional physical conversion and noise laws for simulation only.
+        readout: Optional readout parameters for simulation only.
     """
 
     detector_id: str
@@ -100,7 +100,7 @@ class Detector:
     pitch_xy_m: tuple[float, float]
     quantum_efficiency: SpectralCurve[Float] | float
     active_size_xy_m: tuple[float, float]
-    readout: ReadoutLaw | None
+    readout: ReadoutParameters | None
 
     def __init__(
         self,
@@ -110,7 +110,7 @@ class Detector:
         quantum_efficiency: SpectralCurve[Float] | float,
         *,
         active_size_xy_m: tuple[float, float] | None = None,
-        readout: ReadoutLaw | None = None,
+        readout: ReadoutParameters | None = None,
     ) -> None:
         """Set the detector layout and active-area photon conversion.
 
@@ -120,7 +120,7 @@ class Detector:
             pitch_xy_m: Centre-to-centre pitch in x and y in metres.
             quantum_efficiency: Absolute conversion in electrons per photon on the active area.
             active_size_xy_m: Collecting widths in x and y in metres. None uses the pitch.
-            readout: Physical law required only when simulating reads from this detector.
+            readout: Parameters required only when simulating reads from this detector.
 
         Raises:
             TypeError: A detector dimension is not integral.

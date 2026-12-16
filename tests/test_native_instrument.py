@@ -66,7 +66,7 @@ from orsia_instrument.optics.two_beam import (
     TwoBeamOptics,
 )
 from orsia_instrument.simulation.prediction import SpectralTimeline
-from orsia_instrument.simulation.readout import ReadoutLaw, simulate_reads
+from orsia_instrument.simulation.readout import ReadoutParameters, simulate_reads
 from orsia_inverse.fit import FitSolution, fit_state
 from orsia_inverse.information import LocalInformation, local_information
 from orsia_inverse.model import StateParameter
@@ -110,9 +110,9 @@ def camera():
     return finite_band_camera(FocalPlaneArray.single(Detector("chip", (1, 2), (0.008, 0.008), 0.9)))
 
 
-def with_readout(camera, law, maximum):
+def with_readout(camera, readout, maximum):
     placement = camera.fpa.placement()
-    detector = replace(placement.detector, readout=law)
+    detector = replace(placement.detector, readout=readout)
     installed = replace(placement, detector=detector, adc_max_dn=maximum)
     return replace(camera, fpa=FocalPlaneArray((installed,)))
 
@@ -209,7 +209,7 @@ def test_native_scene_time_breaks_split_only_open_physical_increments():
     rng = NoiselessDraws()
     raw = simulate_reads(
         timing,
-        with_readout(instrument, ReadoutLaw(1, 0, 0, 0, 1e30), 100),
+        with_readout(instrument, ReadoutParameters(1, 0, 0, 0, 1e30), 100),
         Pose(),
         scene,
         cast(Any, rng),
@@ -236,7 +236,9 @@ class RasterScanPose(Pose):
 
 
 def _raster_acquisition(pose, *, time_samples=1, step=None):
-    detector = Detector("chip", (1, 1), (0.008, 0.008), 0.9, readout=ReadoutLaw(1, 0, 0, 0, 1e30))
+    detector = Detector(
+        "chip", (1, 1), (0.008, 0.008), 0.9, readout=ReadoutParameters(1, 0, 0, 0, 1e30)
+    )
     instrument = finite_band_camera(FocalPlaneArray.single(detector, adc_max_dn=100))
     timing = uniform_plan(detector, epoch=EPOCH, first_start_s=0, duration_s=1).resolve()
     return instrument.acquisition(
@@ -352,7 +354,7 @@ def test_contract_checks_and_unavailable_prefixes():
     assert np.isnan(lost.electrons[:3]).all()
     raw = simulate_reads(
         timing,
-        with_readout(instrument, ReadoutLaw(1, 0, 0, 0, 1e9), 100),
+        with_readout(instrument, ReadoutParameters(1, 0, 0, 0, 1e9), 100),
         Pose(),
         Gap(),
         np.random.default_rng(1),
@@ -378,7 +380,7 @@ def test_missing_dated_optics_reject_only_dependent_reads(monkeypatch):
     np.testing.assert_array_equal(np.isfinite(result.electrons), [False, False, True, True, True])
     raw = simulate_reads(
         t,
-        with_readout(c, ReadoutLaw(1, 0, 0, 0, 1e9), 100),
+        with_readout(c, ReadoutParameters(1, 0, 0, 0, 1e9), 100),
         Pose(),
         field,
         np.random.default_rng(42),
@@ -491,7 +493,7 @@ class NoiselessDraws:
 
 def test_simulation_draws_physical_increments_and_preserves_distinct_flags():
     t, c = schedule(), camera()
-    law = ReadoutLaw(
+    readout = ReadoutParameters(
         2,
         lambda _, i: [-2, 0, 0, -4, 0][i],
         lambda _, i: [7, 7, 23, 3, 5][i],
@@ -502,7 +504,7 @@ def test_simulation_draws_physical_increments_and_preserves_distinct_flags():
         rng = NoiselessDraws()
         raw = simulate_reads(
             t,
-            with_readout(c, law, 10),
+            with_readout(c, readout, 10),
             Pose(),
             Table("zero"),
             cast(Any, rng),
@@ -515,7 +517,7 @@ def test_simulation_draws_physical_increments_and_preserves_distinct_flags():
     with pytest.raises(ValueError, match="constant"):
         simulate_reads(
             t,
-            with_readout(c, replace(law, full_well_e=lambda _, i: i + 1.0), 10),
+            with_readout(c, replace(readout, full_well_e=lambda _, i: i + 1.0), 10),
             Pose(),
             Table("zero"),
             np.random.default_rng(7),
@@ -523,7 +525,7 @@ def test_simulation_draws_physical_increments_and_preserves_distinct_flags():
         )
     unknown = simulate_reads(
         t,
-        with_readout(c, replace(law, dark_rate_e_s=lambda _, i: None if i == 1 else 0), 10),
+        with_readout(c, replace(readout, dark_rate_e_s=lambda _, i: None if i == 1 else 0), 10),
         Pose(),
         Table("zero"),
         np.random.default_rng(7),
@@ -533,11 +535,11 @@ def test_simulation_draws_physical_increments_and_preserves_distinct_flags():
 
 
 def test_simulation_uses_only_scheduled_detector_laws_and_installed_adcs():
-    law = ReadoutLaw(1, lambda _, i: (0, 4095, 4095.25)[i], 0, 0, 1e9)
-    detector = Detector("a", (1, 1), (0.008, 0.008), 0.9, readout=law)
+    readout = ReadoutParameters(1, lambda _, i: (0, 4095, 4095.25)[i], 0, 0, 1e9)
+    detector = Detector("a", (1, 1), (0.008, 0.008), 0.9, readout=readout)
     a = DetectorPlacement(detector, (0, 0), adc_max_dn=4095)
     b = DetectorPlacement(
-        replace(detector, detector_id="b", readout=replace(law, offset_dn=5000)),
+        replace(detector, detector_id="b", readout=replace(readout, offset_dn=5000)),
         (0.008, 0),
         adc_max_dn=8191,
     )
@@ -576,7 +578,7 @@ def test_simulation_uses_only_scheduled_detector_laws_and_installed_adcs():
     missing = replace(
         c, fpa=FocalPlaneArray((a, replace(b, detector=replace(b.detector, readout=None))))
     )
-    with pytest.raises(ValueError, match="readout law for detector 'b'"):
+    with pytest.raises(ValueError, match="readout parameters for detector 'b'"):
         run(missing)
     assert run(missing, t.select(slice(1, 2))).received[0]
     optical_only_b = replace(c, fpa=FocalPlaneArray((a, replace(b, adc_max_dn=None))))
@@ -645,7 +647,7 @@ def test_filter_uniform_simulated_and_decoded_to_fit_with_missing_read():
     cal = RadiometricCalibration(model.sensitivity, 1, 10, 0, error_model)
     generated = simulate_reads(
         t,
-        with_readout(c, ReadoutLaw(1, 10, 0, 0, 1e9), 1_000_000),
+        with_readout(c, ReadoutParameters(1, 10, 0, 0, 1e9), 1_000_000),
         pose,
         LinearField(1.25),
         np.random.default_rng(29),
@@ -892,7 +894,7 @@ def test_shs_native_response_tabulated_agreement_and_hole_in_port_samples():
         predict(wrong, LinearField(), instrument=c)
     raw = simulate_reads(
         t,
-        with_readout(c, ReadoutLaw(1, 0, 0, 0, 1e9), 1_000_000),
+        with_readout(c, ReadoutParameters(1, 0, 0, 0, 1e9), 1_000_000),
         Pose(),
         LinearField(1.05),
         np.random.default_rng(44),
@@ -1030,7 +1032,7 @@ def test_shs_absorption_fit_and_preflight_against_slit():
     rng = NoiselessDraws()
     raw = simulate_reads(
         t,
-        with_readout(shs, ReadoutLaw(1, 0, 0, 0, 1e9), 1_000_000),
+        with_readout(shs, ReadoutParameters(1, 0, 0, 0, 1e9), 1_000_000),
         Pose(),
         field,
         cast(Any, rng),
@@ -1163,7 +1165,7 @@ def test_repeat_reads_share_shot_noise_with_or_without_port_labels(shs):
     rng = NoiselessDraws()
     raw = simulate_reads(
         t,
-        with_readout(c, ReadoutLaw(1, 0, 0, 0, 1e9), 1_000_000),
+        with_readout(c, ReadoutParameters(1, 0, 0, 0, 1e9), 1_000_000),
         Pose(),
         LinearField(),
         cast(Any, rng),
@@ -1346,7 +1348,7 @@ def test_psi_retained_read_uses_its_physical_optics_and_prefix_after_reschedulin
 
 PSI_STATE = (StateParameter("continuum", 1), StateParameter("spectral slope", 0.5))
 PSI_TRUTH = f64([1.25, 0.35])
-PSI_READOUT = ReadoutLaw(2, 17, 10, 0, 1e9)
+PSI_READOUT = ReadoutParameters(2, 17, 10, 0, 1e9)
 
 
 class FixedPose(Pose):

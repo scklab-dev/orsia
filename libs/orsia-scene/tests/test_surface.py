@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 
+from orsia_data.sources.reflectance import SurfaceReflectanceBand
 from orsia_foundations.arrays import FloatVector
 from orsia_foundations.bands import BandResponse
 from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
@@ -12,7 +13,7 @@ from orsia_foundations.radiometry import RadianceStatus
 from orsia_foundations.time import TimeInterval
 from orsia_geometry.geolocation.paths import SolarPathGeometry
 from orsia_geometry.remap.grids.affine import RasterGrid
-from orsia_scene.surface import BandInput, SyntheticSurface, lambertian, linear_at_centroids
+from orsia_scene.surface import SyntheticSurface, lambertian, linear_at_centroids
 
 _PATH = np.array([[0, 0, 0], [1, 0, 1]], dtype=np.float64)
 _GEOMETRY = SolarPathGeometry(_PATH, _PATH, 2**-0.5)
@@ -62,8 +63,9 @@ def test_response_snapshots_and_masked_band() -> None:
     values = np.array([[0.5, np.nan]], dtype=np.float32)
     valid = np.isfinite(values)
     with pytest.raises(ValueError, match="mask"):
-        BandInput(values, ~valid, raster, response)
-    band = BandInput(values, valid, raster, response)
+        SurfaceReflectanceBand(values, ~valid, raster, response)
+    band = SurfaceReflectanceBand(values, valid, raster, response)
+    assert band.spectral_response is not None
     with pytest.raises(ValueError, match="centroids"):
         linear_at_centroids((band.spectral_response, response))
     response.coefficients[:] = 0
@@ -71,4 +73,7 @@ def test_response_snapshots_and_masked_band() -> None:
     np.testing.assert_array_equal(band.spectral_response.coefficients, [0.5, 0.5])
     np.testing.assert_array_equal(band.spectral_response.grid.points, axis)
     assert not band.spectral_response.grid.points.flags.writeable
-    assert not band.reflectance.flags.writeable and not band.valid.flags.writeable
+    assert band.reflectance is values and band.valid is valid
+    wavenumbers = SpectralGrid(SpectralCoordinate.WAVENUMBER_CM1, axis)
+    with pytest.raises(ValueError, match="vacuum wavelengths"):
+        SurfaceReflectanceBand(values, valid, raster, BandResponse(wavenumbers, np.ones_like(axis)))

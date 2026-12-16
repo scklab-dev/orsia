@@ -36,7 +36,7 @@ class AcquisitionNoise:
     Attributes:
         photon_shot: Draw photoelectrons per increment including optical background.
         dark_shot: Draw dark electrons independently per increment.
-        independent_read: Draw Gaussian fluctuations using the electronics law.
+        independent_read: Draw Gaussian noise using `read_noise_e_rms`.
         correlated_read: Optional joint sampler in electrons on the schedule axis.
         jitter: Optional whole-track perturbation, sampled once before integration.
     """
@@ -60,11 +60,11 @@ class AcquisitionNoise:
 
 
 @dataclass(frozen=True, slots=True)
-class ReadoutLaw:
-    """Linear electronics per read, supplied as constants or laws of schedule and position.
+class ReadoutParameters:
+    """Detector readout parameters for linear electronics.
 
-    Callables receive the full schedule and the original read position. A return
-    value of None marks an unknown coefficient.
+    Each parameter is a constant or a callable that receives the full schedule
+    and the original read position. A return value of `None` marks an unknown coefficient.
 
     Attributes:
         gain_e_per_dn: Positive gain in electrons per DN.
@@ -112,13 +112,13 @@ def simulate_reads[T](
     declared scene breaks. Use `Acquisition.simulate_reads` to select spatial quadrature.
     Supply `thermal_model` and its acquisition `temperatures` together for optical
     background. Without them the background is zero.
-    Each scheduled detector supplies its readout law and its placement supplies the ADC limit.
+    Each scheduled detector supplies its readout parameters. Its placement sets the ADC limit.
 
     Returns:
         Native DN and separate ADC and well flags. Unknown required input sets
         `MODEL_UNAVAILABLE` and leaves the read unreceived.
     Raises:
-        ValueError: Incompatible inputs, missing readout law or installed ADC limit,
+        ValueError: Incompatible inputs, missing readout parameters or installed ADC limit,
             invalid coefficients or failed integration.
     """
     optics = prepare_native_optics(timing, camera, pose, time_samples_per_exposure)
@@ -149,21 +149,21 @@ def _simulate_with_optics[T](
 
 def _installed_readout(
     timing: ReadSchedule, fpa: FocalPlaneArray
-) -> tuple[list[ReadoutLaw], np.ndarray[tuple[int], np.dtype[np.uint32]]]:
+) -> tuple[list[ReadoutParameters], np.ndarray[tuple[int], np.dtype[np.uint32]]]:
     pixels = timing.pixels
-    laws: dict[int, ReadoutLaw] = {}
+    by_detector: dict[int, ReadoutParameters] = {}
     limits = np.zeros(len(pixels.detectors), dtype=np.uint32)
     for i in np.unique(pixels.detector_index):
         detector_id = pixels.detectors[i]
         placement = fpa.placement(detector_id)
-        law = placement.detector.readout
-        if law is None:
-            raise ValueError(f"missing readout law for detector {detector_id!r}")
+        readout = placement.detector.readout
+        if readout is None:
+            raise ValueError(f"missing readout parameters for detector {detector_id!r}")
         if placement.adc_max_dn is None:
             raise ValueError(f"installed ADC limit is unspecified for detector {detector_id!r}")
-        laws[int(i)] = law
+        by_detector[int(i)] = readout
         limits[i] = placement.adc_max_dn
-    return [laws[int(i)] for i in pixels.detector_index], limits[pixels.detector_index]
+    return [by_detector[int(i)] for i in pixels.detector_index], limits[pixels.detector_index]
 
 
 def digitize(
@@ -175,29 +175,29 @@ def digitize(
 ) -> DetectorReads:
     """Convert mean photoelectron increments to DN on the supplied read schedule.
 
-    Use `fpa` detector laws and installed ADC limits after the selected `sources`.
-    Omission preserves the native combined Poisson and independent Gaussian draws.
+    Use the readout parameters and installed ADC limits from `fpa`.
+    Omitting `sources` preserves the combined Poisson and independent Gaussian draws.
     FPA electronic coupling acts after well saturation and read noise, before conversion.
 
     Returns:
         Received DN, including clipping flags and unavailable positions.
     Raises:
-        ValueError: Missing or invalid laws or ADC limits, missing `rng` for draws
-            or invalid coupling output.
+        ValueError: Missing or invalid readout parameters or ADC limits, missing `rng`
+            for draws or invalid coupling output.
     """
     if rng is None and (sources is None or sources.stochastic):
         raise ValueError("selected acquisition noise requires rng")
-    laws, adc_limits = _installed_readout(timing, fpa)
+    readouts, adc_limits = _installed_readout(timing, fpa)
     gain = np.full(signal.shape, np.nan, dtype=np.float64)
     offset = np.full_like(gain, np.nan)
     noise = np.zeros_like(gain)
     well = np.full_like(gain, np.nan)
-    for i, law in enumerate(laws):
-        gain[i] = _coefficient(law.gain_e_per_dn, timing, i)
-        offset[i] = _coefficient(law.offset_dn, timing, i)
-        well[i] = _coefficient(law.full_well_e, timing, i)
+    for i, readout in enumerate(readouts):
+        gain[i] = _coefficient(readout.gain_e_per_dn, timing, i)
+        offset[i] = _coefficient(readout.offset_dn, timing, i)
+        well[i] = _coefficient(readout.full_well_e, timing, i)
         if sources is None or sources.independent_read:
-            noise[i] = _coefficient(law.read_noise_e_rms, timing, i)
+            noise[i] = _coefficient(readout.read_noise_e_rms, timing, i)
     if np.any(gain <= 0) or np.any(well <= 0) or np.any(noise < 0):
         raise ValueError("gain and full well must be positive and read noise nonnegative")
     cycle_well: dict[int, float] = {}
@@ -209,7 +209,7 @@ def digitize(
         if isfinite(capacity) and cycle_well.setdefault(int(root), capacity) != capacity:
             raise ValueError("full well must remain constant in a reset cycle")
 
-    dark = dark_increments(timing, lambda t, i: evaluate_scalar(laws[i].dark_rate_e_s, t, i))
+    dark = dark_increments(timing, lambda t, i: evaluate_scalar(readouts[i].dark_rate_e_s, t, i))
     accumulated = cumulative_charge(timing, _draw_increments(timing, signal, dark, rng, sources))
     dn = np.zeros(signal.shape, dtype=np.uint32)
     received = (

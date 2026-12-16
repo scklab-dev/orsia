@@ -69,11 +69,11 @@ For each band, the notebook takes the union of its [read footprints](../orsia-ge
 | Frames | Mosaic reads | A in all eight bands | B in all eight bands |
 | --- | ---: | ---: | ---: |
 | 1 to 7 | 26 | 0.00% | 0.00% |
-| 1 to 8 | 30 | 100.00% | 50.78% |
+| 1 to 8 | 30 | 100.00% | 25.00% |
 | 1 to 9 | 32 | 100.00% | 100.00% |
 
-![Cumulative coverage in the simulated Toulouse scan. All eight bands first overlap in frame 8, covering A and the western 50.78% of B. By frame 9 the common area spans both lines to the precision shown.](diagrams/toulouse-coverage.svg)
+![Cumulative coverage in the simulated Toulouse scan. All eight bands first overlap in frame 8, covering A and the western 25.00% of B. By frame 9 the common area spans both lines to the precision shown.](diagrams/toulouse-coverage.svg)
 
-Frame 8 supplies the first reads from row 0. Their footprints cover A and extend about 25.4 m into B, where the other seven bands already overlap. Frame 9 covers the rest of B to the precision shown. This calculation measures geometric coverage. The retrieval also needs valid measurements in the required bands.
+Frame 8 supplies the first reads from row 0. Their footprints cover A and extend about 12.5 m into B, where the other seven bands already overlap. Frame 9 covers the rest of B to the precision shown. This calculation measures geometric coverage. The retrieval also needs valid measurements in the required bands.
 
 [Orsia libraries](../../README.md#libraries)

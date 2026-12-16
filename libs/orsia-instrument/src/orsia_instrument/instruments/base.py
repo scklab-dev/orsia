@@ -11,7 +11,6 @@ from orsia_geometry.terrain import Wgs84Terrain
 
 from ..acquisition.planning import plan_scan
 from ..acquisition.reads import DetectorReads
-from ..acquisition.scheduling import AcquisitionPlan, regular_frames
 from ..camera.model import GenericCamera
 from ..level1.channels import resolve_channels
 from ..level1.correction import _groups, correct
@@ -37,7 +36,7 @@ if TYPE_CHECKING:
     from orsia_geometry.terrain import Terrain
 
     from ..acquisition.read_charge import ScalarLaw
-    from ..acquisition.scheduling import ReadSchedule
+    from ..acquisition.scheduling import AcquisitionPlan, ReadSchedule
     from ..camera.components import EntranceOptics, FocalPlaneArray
     from ..errors import JointErrors
     from ..level1.correction import DetectorCalibration, NoiseModel
@@ -131,9 +130,10 @@ class Instrument[T = None](ABC):
         fpa: Detector placements and hardware.
         camera: Nominal camera built from the instrument prescription.
         pixels: Optional native pixels or a selection law by frame number.
-        along_track_gap_m: Nadir distance between exposures in metres.
-        exposure_s: Fixed integration in seconds instead of a ground-step command.
-        period_s: Optional frame period in seconds for fixed integrations.
+        along_track_gap_m: Distance without integration in metres for a scan with
+            automatic exposure. Use zero with a fixed exposure.
+        exposure_s: Fixed integration in seconds. Defaults to the time for the
+            central sight to travel one ground step minus the gap.
         sums: Groups of read IDs summed onboard before downlink.
         scale: DN per count for those sums.
         detector_calibration: Estimated detector conversion laws.
@@ -157,7 +157,6 @@ class Instrument[T = None](ABC):
     pixels: tuple[tuple[int, int], ...] | Callable[[int], Iterable[tuple[int, int]]] | None = None
     along_track_gap_m: float = 0
     exposure_s: float | None = None
-    period_s: float | None = None
     sums: tuple[tuple[int, ...], ...] = ()
     scale: float = 1
     detector_calibration: DetectorCalibration
@@ -205,54 +204,36 @@ class Instrument[T = None](ABC):
     def plan_acquisition(
         self,
         *,
+        pose_track: PoseTrack,
         scan_interval: TimeInterval | None = None,
-        pose_track: PoseTrack | None = None,
         along_track_gsd_m: float | None = None,
-        across_track_gsd_m: float | None = None,
     ) -> AcquisitionPlan:
-        """Command complete frames in `scan_interval` at fixed or nadir-derived cadence.
+        """Schedule complete exposures by predicted ground travel over WGS84.
 
-        Use `pose_track` for predicted nadir motion and optional interval bounds.
-        Supply `along_track_gsd_m` in metres for a scan. The optional
-        `across_track_gsd_m` must match the optical pitch.
+        Args:
+            pose_track: Predicted optical poses in ITRF, including any mirror
+                rotation. The central sight must move across the ellipsoid.
+            scan_interval: Command interval within the validity of `pose_track`.
+                Defaults to the full validity.
+            along_track_gsd_m: Scan distance between starts in metres on WGS84.
+                Defaults to the projected transverse pitch at each frame start.
 
         Returns:
             Command at the specified UTC epoch, possibly empty.
         Raises:
-            ValueError: Missing or conflicting command inputs or invalid timing.
+            TypeError: Unsupported scan optics or nonintegral pixel index.
+            ValueError: Invalid scan geometry, stationary sight, invalid pixels
+                or timing, including overlapping integrations.
         """
-        camera = self.camera
-        if self.exposure_s is None:
-            if pose_track is None or along_track_gsd_m is None or self.period_s is not None:
-                raise ValueError("require a predicted track and ground step for a scan")
-            return plan_scan(
-                camera,
-                pose_track=pose_track,
-                scan_interval=scan_interval,
-                along_track_gsd_m=along_track_gsd_m,
-                across_track_gsd_m=across_track_gsd_m,
-                along_track_gap_m=self.along_track_gap_m,
-                pixels=self.pixels,
-            )
-        if (
-            along_track_gsd_m is not None
-            or across_track_gsd_m is not None
-            or self.along_track_gap_m
-        ):
-            raise ValueError("fixed cadence cannot also specify a ground step or gap")
-        if scan_interval is None:
-            if pose_track is None:
-                raise ValueError("missing command interval")
-            scan_interval = pose_track.validity
-        detector = regular_frames(
-            camera.fpa.placement().detector,
-            start_s=scan_interval.start_s,
-            stop_s=scan_interval.stop_s,
-            exposure_duration_s=self.exposure_s,
-            frame_period_s=self.period_s,
+        return plan_scan(
+            self.camera,
+            pose_track=pose_track,
+            scan_interval=scan_interval,
+            along_track_gsd_m=along_track_gsd_m,
+            along_track_gap_m=self.along_track_gap_m,
+            exposure_s=self.exposure_s,
             pixels=self.pixels,
         )
-        return AcquisitionPlan(epoch=scan_interval.epoch, detector=detector)
 
     def simulate_l0(
         self,
@@ -264,11 +245,12 @@ class Instrument[T = None](ABC):
         noise: AcquisitionNoise = _QUIET,
         rng: Generator | None = None,
     ) -> L0:
-        """Execute `plan` on `scene` with `pose_track` and the selected `noise`.
+        """Execute `plan` on `scene` with the realized optical `pose_track` and `noise`.
 
+        Keep the commanded times even when pointing differs from the prediction.
         Supply `temperatures` exactly when the instrument has a thermal model.
         Stochastic sources advance the supplied `rng`. Only scheduled detectors
-        need a readout law and an installed ADC limit.
+        need readout parameters and an installed ADC limit.
 
         Returns:
             Decoded DN and telemetry without physical state or random draws.

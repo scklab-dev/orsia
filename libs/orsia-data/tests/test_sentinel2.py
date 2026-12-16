@@ -135,7 +135,7 @@ def test_choose_tile_before_decoding(safe: Path) -> None:
     with pytest.raises(MissingCapability, match="UNKNOWN"):
         product.read_band("B04", tile="UNKNOWN")
     red = product.read_band("B04", tile="L2A_TILE", rows=slice(1), cols=slice(1, 3))
-    assert red.metadata.tile == "L2A_TILE"
+    assert red.metadata is not None and red.metadata.tile == "L2A_TILE"
     np.testing.assert_allclose(red.reflectance, [[0, 0.1]])
 
 

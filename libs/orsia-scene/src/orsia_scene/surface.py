@@ -1,26 +1,24 @@
 """Evaluate directional surface reflectance from native band rasters or a known spectrum."""
 
 from collections.abc import Callable
-from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field, replace
 from math import isfinite
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
-from orsia_foundations.grid import SpectralCoordinate
 from orsia_foundations.precision import Float, require_float_dtype
 from orsia_foundations.radiometry import RadianceStatus
 from orsia_geometry.earth.geodetic import from_geocentric
 from orsia_geometry.remap.grids.affine import raster_cell_indexer
 
 if TYPE_CHECKING:
-    from orsia_foundations.arrays import FloatDenseMatrix, FloatVector, MaskRC
+    from orsia_data.sources.reflectance import SurfaceReflectanceBand
+    from orsia_foundations.arrays import FloatVector, MaskRC
     from orsia_foundations.bands import BandResponse
     from orsia_foundations.pose import Vector3
     from orsia_foundations.time import TimeInterval
     from orsia_geometry.geolocation.paths import LocalSceneFrame, SolarPathGeometry
-    from orsia_geometry.remap.grids.affine import RasterGrid
 
 
 class ReflectanceMap(Protocol):
@@ -36,46 +34,6 @@ class ReflectanceMap(Protocol):
             of the requested vacuum wavelengths in nm, or one status for the query.
         """
         ...
-
-
-@dataclass(frozen=True, eq=False)
-class BandInput:
-    """A dimensionless band average with its own spatial and spectral support.
-
-    Attributes:
-        reflectance: Float32 or float64 native (row, column) values, finite where valid.
-        valid: Boolean mask including any screening selected by the application.
-        grid: Native pixel-corner affine grid in its own horizontal CRS.
-        spectral_response: Physical response with quadrature on a vacuum nm grid.
-
-    All arrays are independent read-only snapshots. Invalid cells need no fill value.
-    Incompatible shapes, values or spectral coordinates raise ValueError.
-    """
-
-    reflectance: FloatDenseMatrix
-    valid: MaskRC
-    grid: RasterGrid
-    spectral_response: BandResponse[np.float32] | BandResponse[np.float64]
-
-    def __post_init__(self) -> None:
-        require_float_dtype(self.reflectance.dtype)
-        if self.reflectance.shape != self.grid.shape or self.valid.shape != self.grid.shape:
-            raise ValueError("reflectance and mask must match the band grid")
-        if self.valid.dtype != np.bool_ or np.any(self.valid & ~np.isfinite(self.reflectance)):
-            raise ValueError("a boolean mask must select only finite band values")
-        response = deepcopy(self.spectral_response)
-        if response.grid.coordinate != SpectralCoordinate.WAVELENGTH_NM:
-            raise ValueError("band response requires vacuum wavelengths in nm")
-        for array in (
-            response.grid.points,
-            response.grid.integration_weights,
-            response.normalised_shape,
-            response.coefficients,
-        ):
-            array.flags.writeable = False
-        object.__setattr__(self, "spectral_response", response)
-        object.__setattr__(self, "reflectance", _snapshot(self.reflectance))
-        object.__setattr__(self, "valid", _snapshot(self.valid))
 
 
 class SpectralModel(Protocol):
@@ -134,21 +92,31 @@ class ReconstructedSurface:
     """Prepare native containing-cell sampling and response-dependent reconstruction.
 
     Attributes:
-        bands: Nonempty tuple of independently gridded band snapshots.
+        bands: Nonempty tuple of bands, each with a spectral response. The surface
+            keeps read-only copies of values, combined masks and responses.
         model: Spectral model prepared once with responses in band order.
         directional_model: Function of reconstructed spectrum and local paths.
         frame: Transform from local metres to terrestrial coordinates.
-        validity: Closed elapsed-time interval, or None for a static, timeless map.
+        validity: Closed elapsed-time interval in seconds, or None for all times.
 
-    Models are borrowed and must remain stable. Invalid model configuration or
-    unavailable coordinate transforms raise ValueError at preparation.
+    Args:
+        masks: Optional tuple in band order, used only at construction. Each entry
+            is None or a boolean array on the band's effective (row, column) grid.
+            True retains a valid cell.
+
+    Models are borrowed and must remain stable.
+
+    Raises:
+        ValueError: Missing response, invalid bands or masks, incompatible model
+            configuration or unavailable coordinate transform.
     """
 
-    bands: tuple[BandInput, ...]
+    bands: tuple[SurfaceReflectanceBand, ...]
     model: SpectralModel
     directional_model: Callable[[FloatVector, SolarPathGeometry], FloatVector | RadianceStatus]
     frame: LocalSceneFrame
     validity: TimeInterval | None = None
+    masks: InitVar[tuple[MaskRC | None, ...] | None] = field(default=None, kw_only=True)
     _cells: tuple[Callable[[float, float], tuple[int, int] | None], ...] = field(
         init=False, repr=False
     )
@@ -156,15 +124,29 @@ class ReconstructedSurface:
         field(init=False, repr=False)
     )
 
-    def __post_init__(self) -> None:
-        bands = tuple(self.bands)
-        if not bands:
+    def __post_init__(self, masks: tuple[MaskRC | None, ...] | None) -> None:
+        if not self.bands:
             raise ValueError("reconstruction requires at least one band")
-        object.__setattr__(self, "bands", bands)
-        object.__setattr__(self, "_cells", tuple(raster_cell_indexer(b.grid) for b in bands))
-        object.__setattr__(
-            self, "_reconstruct", self.model(tuple(b.spectral_response for b in bands))
-        )
+        if masks is None:
+            masks = (None,) * len(self.bands)
+        snapshots = []
+        responses = []
+        for i, (band, mask) in enumerate(zip(self.bands, masks, strict=True), start=1):
+            label = band.band or i
+            valid = band.valid.copy()
+            if mask is not None:
+                if mask.dtype != np.bool_ or mask.shape != band.grid.shape:
+                    raise ValueError(f"band {label} requires a boolean mask on its grid")
+                valid &= mask
+            valid.flags.writeable = False
+            snapshot = replace(band, reflectance=_snapshot(band.reflectance), valid=valid)
+            if snapshot.spectral_response is None:
+                raise ValueError(f"band {label} requires a spectral response")
+            snapshots.append(snapshot)
+            responses.append(snapshot.spectral_response)
+        object.__setattr__(self, "bands", tuple(snapshots))
+        object.__setattr__(self, "_cells", tuple(raster_cell_indexer(b.grid) for b in self.bands))
+        object.__setattr__(self, "_reconstruct", self.model(tuple(responses)))
 
     def reflectance[P: Float](
         self, point: Vector3, t_s: float, geometry: SolarPathGeometry, lambda_nm: FloatVector[P]

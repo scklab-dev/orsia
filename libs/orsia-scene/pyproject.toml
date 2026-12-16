@@ -8,12 +8,14 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "numpy>=2.3,<3",
+    "orsia-data",
     "orsia-foundations",
     "orsia-geometry",
     "orsia-radiative",
 ]
 
 [tool.uv.sources]
+orsia-data = { workspace = true }
 orsia-foundations = { workspace = true }
 orsia-geometry = { workspace = true }
 orsia-radiative = { workspace = true }

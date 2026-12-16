@@ -31,7 +31,7 @@ from orsia_instrument import (
 )
 from orsia_instrument.acquisition.reads import MeasurementStatus, ReadFlag, ReadSensitivity
 from orsia_instrument.level1.calibration import RadiometricCalibration, calibrate
-from orsia_instrument.simulation.readout import ReadoutLaw, simulate_reads
+from orsia_instrument.simulation.readout import ReadoutParameters, simulate_reads
 from orsia_instrument.simulation.thermal import (
     ImagerTemperatures,
     ImagerThermalModel,
@@ -46,7 +46,7 @@ EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 PIXEL = PixelAddress("chip", 0, 0)
 OPEN, CLOSED = ShutterState.OPEN, ShutterState.CLOSED
 TEMPS = ImagerTemperatures(305, 290, 300)
-LAW = ReadoutLaw(1, 0, 0, 0, 1e9)
+READOUT = ReadoutParameters(1, 0, 0, 0, 1e9)
 
 
 def curve(wavelengths, values):
@@ -55,7 +55,7 @@ def curve(wavelengths, values):
     )
 
 
-def model(*, internal=0.8, transmission=0.4, readout=LAW):
+def model(*, internal=0.8, transmission=0.4, readout=READOUT):
     detector = Detector(
         "chip",
         (1, 1),
@@ -188,7 +188,7 @@ def sensitivity(t, scales):
 
 @pytest.mark.parametrize("axes,point", [(("blade",), (290,)), (("lens", "blade"), (305, 290))])
 def test_physical_simulation_table_calibration_and_error_model(axes, point):
-    m = model(readout=replace(LAW, dark_rate_e_s=400))
+    m = model(readout=replace(READOUT, dark_rate_e_s=400))
     t = timing().select(np.array([1, 0, 2], dtype=np.int64))
     np.testing.assert_array_equal(t.collection_stop_s, [0.020] * 3)
     background = optical_background(t, m, TEMPS)
@@ -242,14 +242,14 @@ def test_saturation_zero_rate_and_binary_shutter():
         acq = m.camera.acquisition(t, pose, time_samples_per_exposure=1)
         return acq.simulate_reads(Black(), np.random.default_rng(77), **kw)
 
-    noisy = model(readout=replace(LAW, dark_rate_e_s=1000, read_noise_e_rms=1))
+    noisy = model(readout=replace(READOUT, dark_rate_e_s=1000, read_noise_e_rms=1))
     zero = replace(
         noisy, objective_emissivity=0, shutter_emissivity=0, filter_emissivity={PIXEL: 0}
     )
     np.testing.assert_array_equal(
         draw(noisy).dn, draw(noisy, thermal_model=zero, temperatures=TEMPS).dn
     )
-    m = model(readout=replace(LAW, full_well_e=5))
+    m = model(readout=replace(READOUT, full_well_e=5))
     raw = draw(m, thermal_model=m, temperatures=TEMPS)
     assert np.all(raw.flags & int(ReadFlag.SATURATED_WELL))
     result = calibrate(

@@ -252,6 +252,29 @@ def regular_frames(
     count = 1 + (stop - start - duration) // period
     if count == 0:
         return DetectorSchedule(cycles=())
+    resets = (start + frame * period for frame in range(count))
+    bounds = ((float(reset), float(reset + duration)) for reset in resets)
+    return schedule_frames(detector, bounds, pixels)
+
+
+def schedule_frames(
+    detector: Detector,
+    bounds_s: Iterable[tuple[float, float]],
+    pixels: Iterable[tuple[int, int]] | Callable[[int], Iterable[tuple[int, int]]] | None,
+) -> DetectorSchedule:
+    """Expand complete frame bounds into detector cycles.
+
+    Args:
+        detector: Physical detector defining the pixel grid and read IDs.
+        bounds_s: Reset and read times in elapsed seconds, in frame order.
+        pixels: Selection per frame with the same conventions as `regular_frames`.
+
+    Returns:
+        One cycle per selected pixel, in frame, row, column order.
+    Raises:
+        TypeError: Nonintegral pixel index.
+        ValueError: Invalid selection, cycle timing or read ID.
+    """
     rows, cols = detector.shape_rc
     if pixels is None:
         fixed = tuple(
@@ -265,9 +288,7 @@ def regular_frames(
         fixed = _frame_pixels(detector, pixels)
 
     cycles: list[CollectionCycle] = []
-    for frame in range(count):
-        reset = start + frame * period
-        reset_s, read_s = float(reset), float(reset + duration)
+    for frame, (reset_s, read_s) in enumerate(bounds_s):
         if reset_s == read_s:
             raise ValueError("exposure duration is too short at this time precision")
         selected = _frame_pixels(detector, pixels(frame)) if callable(pixels) else fixed

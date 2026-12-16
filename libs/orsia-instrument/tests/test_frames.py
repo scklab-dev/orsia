@@ -31,7 +31,7 @@ from orsia_instrument.acquisition.reads import (
 )
 from orsia_instrument.imaging.frames import FrameAcquisition, FrameImager, FrameTelemetry
 from orsia_instrument.level1.calibration import RadiometricCalibration
-from orsia_instrument.simulation.readout import ReadoutLaw
+from orsia_instrument.simulation.readout import ReadoutParameters
 
 INTERVAL = TimeInterval(datetime(2026, 1, 1, tzinfo=UTC), 0, 0.02)
 A = OpticalFilter(1.0, band_id="clear")
@@ -49,7 +49,9 @@ def pose(offset_m=0.0):
 
 def imager(layout):
     stop = SpectralCurve(np.array([500, 501], dtype=np.float64), np.ones(2, dtype=np.float64))
-    detector = Detector("chip", (2, 2), (10e-6, 10e-6), 0.5, readout=ReadoutLaw(1, 0, 0, 0, 1e7))
+    detector = Detector(
+        "chip", (2, 2), (10e-6, 10e-6), 0.5, readout=ReadoutParameters(1, 0, 0, 0, 1e7)
+    )
     camera = GenericCamera(
         EntranceOptics(1.0, 0.01, stop),
         FixedFilterOptics(layout, IdealPointImage()),

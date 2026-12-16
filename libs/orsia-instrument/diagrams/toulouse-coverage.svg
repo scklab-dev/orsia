@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="322" viewBox="0 0 800 322" role="img" aria-labelledby="description">
-  <desc id="description">Cumulative geometric coverage in the full Toulouse simulation. East is to the right. Through frame 7 neither line has all eight bands. Through frame 8 they cover A and the western 50.78% of B. Through frame 9 they cover both lines to the reported precision.</desc>
+  <desc id="description">Cumulative geometric coverage in the full Toulouse simulation. East is to the right. Through frame 7 neither line has all eight bands. Through frame 8 they cover A and the western 25.00% of B. Through frame 9 they cover both lines to the reported precision.</desc>
   <!-- Full scan in notebooks/era5_hitran_instrument_responses.ipynb. Each line is 50 m east by 100 m north, at 1.8 drawing units per metre. -->
   <defs>
     <pattern id="partial" width="10" height="10" patternUnits="userSpaceOnUse">
@@ -22,9 +22,9 @@
       <g transform="translate(310 78)">
         <text x="90" y="-46">Frames 1 to 8</text>
         <rect width="180" height="180" fill="url(#partial)"/>
-        <rect width="135.702" height="180" fill="#64c6b5"/>
+        <rect width="112.5" height="180" fill="#64c6b5"/>
         <use xlink:href="#lines"/>
-        <path d="M135.702 0V180" stroke="#08776c" stroke-width="2"/>
+        <path d="M112.5 0V180" stroke="#08776c" stroke-width="2"/>
       </g>
       <g transform="translate(560 78)">
         <text x="90" y="-46">Frames 1 to 9</text>
