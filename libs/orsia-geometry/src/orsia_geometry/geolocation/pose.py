@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from orsia_foundations.pose import EarthFrame, PoseTrack, Rotation3, Vector3
     from orsia_foundations.time import TimeInterval
     from orsia_geometry.frames import CartesianStates, Frame
+    from orsia_geometry.geolocation.agility import PlatformAgility
     from orsia_geometry.geolocation.jitter import JitterHistory
 
 
@@ -101,6 +102,7 @@ class Platform:
         attitude: Stable callback returning proper float64 (N, 3, 3) rotations from
             platform to trajectory axes at the requested times. Supply exactly one
             of pointing and attitude.
+        agility: Optional limits and motion model for command verification.
         jitter: Optional shared rotation errors in platform axes over validity.
 
     Raises:
@@ -114,6 +116,7 @@ class Platform:
     pointing: Nadir | StareAt | AlongTrackScan | None
     attitude: AttitudeAt | None
     jitter: JitterHistory | None
+    agility: PlatformAgility | None
 
     def __init__(
         self,
@@ -124,6 +127,7 @@ class Platform:
         pointing: Nadir | StareAt | AlongTrackScan | None = None,
         attitude: AttitudeAt | None = None,
         jitter: JitterHistory | None = None,
+        agility: PlatformAgility | None = None,
     ) -> None:
         if validity is None:
             validity = getattr(trajectory, "validity", None)
@@ -149,6 +153,7 @@ class Platform:
         object.__setattr__(self, "pointing", pointing)
         object.__setattr__(self, "attitude", attitude)
         object.__setattr__(self, "jitter", jitter)
+        object.__setattr__(self, "agility", agility)
 
     def _states_at(self, times_s: Float64Vector) -> CartesianStates:
         states = self.trajectory(times_s.copy())

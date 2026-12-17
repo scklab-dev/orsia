@@ -30,12 +30,15 @@ def plan_scan(
     along_track_gap_m: float = 0.0,
     exposure_s: float | None = None,
     scan_interval: TimeInterval | None = None,
+    reference_ray: tuple[float, float, float] | None = None,
     pixels: Iterable[tuple[int, int]] | Callable[[int], Iterable[tuple[int, int]]] | None = None,
 ) -> AcquisitionPlan:
     """Start each frame after the predicted central sight travels one ground step.
 
     Args:
-        instrument: Single-detector filter imager or slit spectrometer.
+        instrument: Camera with one or more detectors.
+        reference_ray: Optical unit direction for explicit ground steps. Omit
+            for the central sight of a single filter imager or slit spectrometer.
         pose_track: Smooth predicted optical poses in ITRF above WGS84. The
             central sight must intersect the ellipsoid throughout the scan.
         along_track_gsd_m: Positive distance between starts in metres. Defaults
@@ -62,23 +65,35 @@ def plan_scan(
     if exposure_s is not None and (not 0 < exposure_s < np.inf or along_track_gap_m != 0):
         raise ValueError("fixed exposure_s must be finite and positive with zero along_track_gap_m")
 
-    rays = _field_rays(instrument)
+    if reference_ray is not None and along_track_gsd_m is None:
+        raise ValueError("a reference ray requires an explicit ground step")
+    rays = field_rays(instrument, reference_ray)
     arrival = ground_travel_clock(pose_track, rays[0], interval)
     bounds = _scan_frames(
         pose_track, rays, interval, arrival, along_track_gsd_m, along_track_gap_m, exposure_s
     )
-    detector = schedule_frames(instrument.fpa.placement().detector, bounds, pixels)
+    detector = schedule_frames(instrument.fpa, bounds, pixels)
     return AcquisitionPlan(epoch=interval.epoch, detector=detector)
 
 
-def _field_rays(camera: GenericCamera[OpticalInstrument]) -> FloatDenseMatrix[np.float64]:
+def field_rays(
+    camera: GenericCamera[OpticalInstrument],
+    reference_ray: tuple[float, float, float] | None = None,
+) -> FloatDenseMatrix[np.float64]:
     """Locate the field in the objective focal plane.
 
     Returns:
-        Centre ray and two rays half a transverse pitch either side.
+        Explicit `reference_ray` alone, or the centre of `camera` and two
+        rays half a transverse pitch either side.
     Raises:
         TypeError: The camera has no supported scan geometry.
+        ValueError: Invalid reference direction or ambiguous detector.
     """
+    if reference_ray is not None:
+        ray = np.array([reference_ray], dtype=np.float64)
+        if ray.shape != (1, 3) or not np.isclose(np.linalg.norm(ray), 1, rtol=1e-12, atol=0):
+            raise ValueError("require an optical unit reference ray")
+        return ray
     placement = camera.fpa.placement()
     dx, dy = placement.detector.pitch_xy_m
     optics = camera.instrument

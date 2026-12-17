@@ -52,7 +52,9 @@ Call `selected.response.predict(field)` to get predictions and `PredictionStatus
 
 ## Predict performance before acquisition
 
-Describe the proposed axis as a tuple of `PlannedMeasurement` objects. For each `PlannedComponent`, specify the label and any assumed loss, coverage or spectral coordinate. The default status is `VALID`. Include every planned position so the Jacobian and noise model share the full axis.
+For any mounted instrument, [assess the predicted acquisition](README.md#predict-an-observation) to obtain `measurements` and `selection` directly. Each planned component lists its contributing `read_ids` in command order.
+
+For a manually specified study, describe the proposed axis as a tuple of `PlannedMeasurement` objects. For each `PlannedComponent`, specify the label and any assumed loss, coverage or spectral coordinate. The default status is `VALID`. Include every planned position so the Jacobian and noise model share the full axis.
 
 Call `select_components(measurements, positions, rules=rules)` with the same rules as for retrieval. The function returns a `ComponentSelection` or a `SelectionRejection` without requiring observed radiances. It also accepts `product.measurements` for a study on delivered support.
 

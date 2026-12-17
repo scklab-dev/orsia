@@ -8,6 +8,10 @@ import numpy as np
 from scipy.optimize import brentq
 
 from orsia_geometry.earth.ellipsoid import WGS84_SEMIAXES_M, intersect_ellipsoid
+from orsia_geometry.earth.geodetic import from_geocentric
+from orsia_geometry.frames import transform_states
+
+from .pointing import nadir_velocity
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -15,6 +19,8 @@ if TYPE_CHECKING:
     from orsia_foundations.arrays import FloatDenseMatrix
     from orsia_foundations.pose import PoseTrack, Vector3
     from orsia_foundations.time import TimeInterval
+
+    from .pose import OpticalMount, Platform
 
 
 # Resolve distances above the roundoff of Earth-centred float64 coordinates.
@@ -125,6 +131,47 @@ def projected_separation_m(
         raise ValueError("projected separation requires an ITRF pose covering the requested time")
     left, right = _ground(pose_track, time_s, _directions(left_i, right_i))
     return dist(left, right)
+
+
+def ground_speeds(
+    platform: Platform,
+    mount: OpticalMount,
+    direction_i: Vector3,
+    time_s: float,
+    rate_p_rad_s: tuple[float, float, float],
+) -> tuple[float, float] | None:
+    """Differentiate first contact and nadir position at elapsed `time_s`.
+
+    Use a fixed optical `direction_i` with `mount` on `platform`. Supply the
+    angular velocity `rate_p_rad_s` relative to ITRF in platform axes.
+
+    Returns:
+        Ray and nadir speeds in ITRF m/s, or None for a miss or grazing contact.
+    Raises:
+        ValueError: Invalid state, time, direction or angular velocity.
+    """
+    origin, rotation = platform.optical_pose(mount).at(time_s)
+    direction = rotation @ _directions(direction_i)[0]
+    hit, points = intersect_ellipsoid(origin[None, :], direction[None, :])
+    if not hit[0]:
+        return None
+    normal = points[0] / np.square(WGS84_SEMIAXES_M)
+    normal /= np.linalg.norm(normal)
+    incidence = normal @ direction
+    if abs(incidence) <= np.sqrt(np.finfo(np.float64).eps):
+        return None
+    states = platform.trajectory(np.array([time_s], dtype=np.float64))
+    if states.frame != "ITRF":
+        states = transform_states(states, to_frame="ITRF", validity=platform.validity)
+    nadir = nadir_velocity(from_geocentric(states.positions_m), states.velocities_m_s)[0]
+    omega = rotation @ mount.optical_to_platform.T @ np.array(rate_p_rad_s, dtype=np.float64)
+    if not np.isfinite(omega).all():
+        raise ValueError("nonfinite terrestrial angular rate")
+    # At fixed slant range the contact moves as a rigid point. Solve for
+    # range rate by requiring the resulting velocity to lie in the tangent plane.
+    rigid = states.velocities_m_s[0] + np.cross(omega, points[0] - states.positions_m[0])
+    velocity = rigid - direction * ((normal @ rigid) / incidence)
+    return float(np.linalg.norm(velocity)), float(np.linalg.norm(nadir))
 
 
 def _directions(*vectors: Vector3) -> FloatDenseMatrix[np.float64]:

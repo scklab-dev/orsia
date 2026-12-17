@@ -7,6 +7,7 @@ import numpy as np
 
 from orsia_geometry.geolocation.detector import detector_to_ground
 from orsia_geometry.geolocation.pointing import StareAt
+from orsia_geometry.geolocation.target import GroundPoint
 
 from .model import detector_projection
 
@@ -105,16 +106,19 @@ class MountedCamera:
 
     def stare_at(
         self,
-        site_itrf_m: Vector3,
+        site_itrf_m: Vector3 | GroundPoint,
         *,
         pixel_rc: tuple[float, float],
+        dem: TerrainSurface | None = None,
         wavelength_nm: float | Float | None = None,
         detector_id: str | None = None,
     ) -> Self:
         """Command the platform to hold a site on one nominal ray before jitter.
 
         Args:
-            site_itrf_m: Float64 (3,) ITRF site in metres. Check visibility separately.
+            dem: Optional terrain for a geodetic site.
+            site_itrf_m: Geodetic point or float64 (3,) ITRF site in metres.
+                Check visibility separately.
             pixel_rc: Continuous detector row and column, with integral pixel centres.
             wavelength_nm: Positive vacuum wavelength in nm for slit optics only.
             detector_id: Required for multiple detectors.
@@ -128,6 +132,10 @@ class MountedCamera:
         detector = detector_projection(
             self.camera, wavelength_nm=wavelength_nm, detector_id=detector_id
         )
+        if isinstance(site_itrf_m, GroundPoint):
+            site_itrf_m = site_itrf_m.itrf_m(dem)
+        elif dem is not None:
+            raise ValueError("terrain requires a geodetic point")
         # Built-in detector projections are static at a fixed wavelength.
         ray = detector.pixels_to_directions(
             np.array([pixel_rc], dtype=np.float64),

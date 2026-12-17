@@ -89,15 +89,15 @@ class InterferometricImager[T = None](Instrument[T]):
     def _cycle(self, start, pixel, channel):
         return (start if self._fixed else None), channel.field or (pixel.row, pixel.col)
 
-    def _rows(self, l1a, indices, scale, optics, basis, area):
+    def _rows(self, axis, indices, scale, optics, basis, area):
         if self._fixed:
-            return _ports(l1a, indices, scale, optics, "")
+            return _ports(axis, indices, scale, optics, "")
         return [
             row
             for path in self._targets
             for row in _ports(
-                l1a,
-                [i for i in indices if l1a.samples[i].channel.opd_m == path],
+                axis,
+                [i for i in indices if axis.samples[i].channel.opd_m == path],
                 scale,
                 optics,
                 str(path),
@@ -105,21 +105,21 @@ class InterferometricImager[T = None](Instrument[T]):
         ]
 
 
-def _ports(l1a, indices, scale, optics, label):
+def _ports(axis, indices, scale, optics, label):
     if optics.plus_port is None or optics.minus_port is None:
         if len(indices) != 1:
             return [
                 Row(label or "port", {}, Status.AMBIGUOUS if indices else Status.NO_CONTRIBUTION)
             ]
-        return [single(l1a, indices[0], scale, label or "port")]
-    by_port = {l1a.samples[i].channel.port: i for i in indices}
+        return [single(axis, indices[0], scale, label or "port")]
+    by_port = {axis.samples[i].channel.port: i for i in indices}
     status = Status.NO_CONTRIBUTION
     plus = minus = {}
     if len(indices) == 2 and set(by_port) == {"+", "-"}:
         i, j = by_port["+"], by_port["-"]
-        a, b = l1a.samples[i], l1a.samples[j]
+        a, b = axis.samples[i], axis.samples[j]
         status = reason_for(a, scale[i]) or reason_for(b, scale[j])
-        if not status and not _simultaneous(l1a, a, b):
+        if not status and not _simultaneous(axis, a, b):
             status = Status.REGISTRATION_FAILED
         if not status:
             plus = {i: 1 / scale[i], j: 1 / scale[j]}
@@ -127,14 +127,14 @@ def _ports(l1a, indices, scale, optics, label):
     return [Row(label + "sum", plus, status), Row(label + "difference", minus, status)]
 
 
-def _simultaneous(l1a, a, b):
-    t = l1a.timing
+def _simultaneous(axis, a, b):
+    t = axis.timing
     i, j = list(a.indices), list(b.indices)
     windows = t.windows
     tr = windows.transmittance
     return (
         a.channel.opd_m == b.channel.opd_m
-        and a.channel.field == b.channel.field
+        and a.channel.fields == b.channel.fields
         and np.array_equal(t.accumulation_bounds_s[i], t.accumulation_bounds_s[j])
         and np.array_equal(windows.bounds_s[i], windows.bounds_s[j])
         and (tr is None or np.array_equal(tr[i], tr[j]))

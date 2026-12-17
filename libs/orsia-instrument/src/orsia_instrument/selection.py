@@ -74,12 +74,14 @@ class PlannedComponent:
         status: Assumed availability in this study.
         coverage: Individual footprint fraction, if known.
         wavenumber_m_inv: Spectral coordinate in inverse metres, if known.
+        read_ids: Contributing scene reads in resolved command order.
     """
 
     label: str
     status: MeasurementStatus = MeasurementStatus.VALID
     coverage: float | None = None
     wavenumber_m_inv: float | None = None
+    read_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

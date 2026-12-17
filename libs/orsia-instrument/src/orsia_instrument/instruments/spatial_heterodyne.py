@@ -68,11 +68,11 @@ class SpatialHeterodyneSpectrometer[T = None](Instrument[T]):
         placement = camera.fpa.placement(band)
         return Channel(band, field, model.port_at(rc), fringe_m=model.fringe_pixel(placement, rc))
 
-    def _rows(self, l1a, indices, scale, optics, basis, area):
+    def _rows(self, axis, indices, scale, optics, basis, area):
         sigma = self.reconstruction.wavenumbers_m_inv
         return reconstruct(
             self.reconstruction,
-            l1a,
+            axis,
             indices,
             scale,
             basis,

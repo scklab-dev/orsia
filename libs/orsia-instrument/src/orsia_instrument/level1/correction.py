@@ -12,6 +12,7 @@ from ..acquisition.reads import MeasurementStatus as Status
 from ..errors import JointErrors
 from ..products import L1A, Sample
 from .channels import resolve_channels
+from .formation import FormationInputs, SampleSupport
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -213,24 +214,43 @@ def _references(t, cal, groups):
 def _samples(l0, cal, groups, channels, modulated):
     t = l0.reads.timing
     gain = _coefficient_vector(t, cal.gain_e_per_dn)
+    w = lil_array((len(groups), len(gain)), dtype=np.float64)
+    samples = []
+    corrections = _sample_terms(t, cal, groups, channels, gain, modulated, l0.scale)
+    for row, (group, role, terms, constant, divisor, offset, duration) in enumerate(corrections):
+        i = group[0]
+        if any(l0.reads.received[j] for j in group[1:]):
+            raise ValueError("incompatible onboard sum")
+        status = _status(l0, channels, group, terms, duration, role)
+        signal = np.nan
+        if status == Status.VALID:
+            signal = _signal(l0.reads, terms, gain, offset, constant, divisor)
+            if np.isfinite(signal):
+                for j, weight in terms.items():
+                    w[row, j] = weight * gain[j] / divisor
+            else:
+                status = Status.MISSING_CALIBRATION
+        samples.append(Sample(channels[i], signal, status, role, group, divisor))
+    return tuple(samples), w.tocsr()
+
+
+def _sample_terms(t, cal, groups, channels, gain, modulated, scale):
     offset = _coefficient_vector(t, cal.offset_dn)
     dark = dark_increments(t, cal.dark_rate_e_s)
     background = _coefficient_vector(t, cal.background_e)
     relative = _coefficient_vector(t, cal.relative) if modulated else np.ones_like(gain)
     duration = _durations(t)
-    w = lil_array((len(groups), len(gain)), dtype=np.float64)
-    samples = []
     relative[relative <= 0] = np.nan
     references = _references(t, cal, groups)
     lookup = {k: i for i, k in enumerate(t.read_ids)}
-    for row, group in enumerate(groups):
+    for group in groups:
         i = group[0]
         key = t.read_ids[i]
         role = (
             "dark" if key in cal.dark_ids else "reference" if key in cal.reference_ids else "scene"
         )
-        _check_group(l0, channels, group, gain)
-        terms = {i: l0.scale if len(group) > 1 else 1.0}
+        _check_group(t, channels, group, gain)
+        terms = {i: scale if len(group) > 1 else 1.0}
         prev = t._previous_read[i]
         if prev >= 0:
             terms[prev] = -1.0
@@ -251,23 +271,21 @@ def _samples(l0, cal, groups, channels, modulated):
             terms[ref] = -1.0
             constant = -background[i]
         divisor = float((duration[list(group)] * relative[list(group)]).sum()) if modulated else 1.0
-        status = _status(l0, channels, group, terms, duration, role)
-        signal = np.nan
-        if status == Status.VALID:
-            if len(group) > 1:
-                constant -= gain[i] * offset[list(group[1:])].sum()
-            signal = _signal(l0.reads, terms, gain, offset, constant, divisor)
-            if np.isfinite(signal):
-                for j, weight in terms.items():
-                    w[row, j] = weight * gain[j] / divisor
-            else:
-                status = Status.MISSING_CALIBRATION
-        samples.append(Sample(channels[i], signal, status, role, group, divisor))
-    return tuple(samples), w.tocsr()
+        if len(group) > 1:
+            constant -= gain[i] * offset[list(group[1:])].sum()
+        yield group, role, terms, constant, divisor, offset, duration
+
+
+def _calibrated(terms, gain, offset, constant, divisor):
+    return (
+        0 < divisor < np.inf
+        and np.isfinite(constant)
+        and all(0 < gain[j] < np.inf and np.isfinite(offset[j]) for j in terms)
+    )
 
 
 def _signal(reads, terms, gain, offset, constant, divisor):
-    if not 0 < divisor < np.inf or any(not gain[j] > 0 for j in terms):
+    if not _calibrated(terms, gain, offset, constant, divisor):
         return np.nan
     for j, w in terms.items():
         constant += gain[j] * (w * reads.dn[j] - np.sign(w) * offset[j])
@@ -286,12 +304,9 @@ def _status(l0, channels, group, terms, duration, role):
             return Status.SATURATED
     for i in group:
         ch = channels[i]
-        if role == "scene" and duration[i] <= 0:
-            return Status.NO_OPENING
-        if ch.field is None:
-            return Status.INVALID_GEOMETRY
-        if ch.port and ch.fringe_m is None and ch.opd_m is None:
-            return Status.AMBIGUOUS
+        reason = _optical_status(ch, duration[i], role)
+        if reason:
+            return reason
         if l0.states[i] is None:
             return Status.UNKNOWN_STATE
         if l0.states[i] != (ch.band, ch.port, ch.opd_m):
@@ -308,15 +323,18 @@ def _durations(t):
     return total - np.where(prev < 0, 0, total[prev])
 
 
-def _check_group(l0, channels, group, gain):
-    t = l0.reads.timing
+def _check_group(t, channels, group, gain):
+    """Check pixel, optical state and gain for a downlink group on schedule t.
+
+    Raises:
+        ValueError: Members of the sum cannot share a calibrated sample.
+    """
     i = group[0]
     if len(group) > 1 and (
         any(
             channels[j] != channels[i] or gain[j] != gain[i] or t.pixels.at(j) != t.pixels.at(i)
             for j in group
         )
-        or any(l0.reads.received[j] for j in group[1:])
     ):
         raise ValueError("incompatible onboard sum")
 
@@ -353,3 +371,50 @@ def _align(l0, command):
     for j, state in zip(order, l0.states, strict=True):
         states[j] = state
     return replace(l0, reads=DetectorReads(command, dn, received, flags), states=tuple(states))
+
+
+def _optical_status(ch, duration, role):
+    """Check channel `ch` for an increment of `duration` seconds and sample `role`.
+
+    Returns:
+        Availability before telemetry and calibration checks.
+    """
+    if role == "scene" and duration <= 0:
+        return Status.NO_OPENING
+    if ch.field is None:
+        return Status.INVALID_GEOMETRY
+    if ch.port and ch.fringe_m is None and ch.opd_m is None:
+        return Status.AMBIGUOUS
+    return Status.VALID
+
+
+def forecast_inputs(instrument, t, channels, statuses, cutoff):
+    """Resolve nominal downlink support of `instrument` for schedule `t`.
+
+    Returns:
+        Sample support with `channels`, point `statuses` and read `cutoff` in seconds.
+    Raises:
+        ValueError: Incompatible grouping or detector calibration.
+    """
+    cal = instrument.detector_calibration
+    groups = _groups(t, instrument.sums)
+    gain = _coefficient_vector(t, cal.gain_e_per_dn)
+    corrections = _sample_terms(
+        t, cal, groups, channels, gain, instrument.modulated, instrument.scale
+    )
+    samples = []
+    for group, role, terms, constant, divisor, offset, duration in corrections:
+        if any(t.accumulation_bounds_s[j, 1] > cutoff for j in (*group, *terms)):
+            status = Status.MISSING_READ
+        elif not _calibrated(terms, gain, offset, constant, divisor):
+            status = Status.MISSING_CALIBRATION
+        else:
+            status = Status.VALID
+            for j in group:
+                status = _optical_status(channels[j], duration[j], role) or statuses.get(
+                    j, Status.VALID
+                )
+                if status:
+                    break
+        samples.append(SampleSupport(channels[group[0]], group, status, role, divisor))
+    return FormationInputs(t, tuple(samples), cutoff)

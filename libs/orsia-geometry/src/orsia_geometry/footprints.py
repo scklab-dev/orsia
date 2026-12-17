@@ -429,6 +429,7 @@ class CellIntersections:
         crs = metric_area_crs(target.crs)
         polygons, status = project_regions(source, crs, 0, len(source.status))
         polygons[status != CoverageStatus.COMPLETE] = None
+        self.status = _snapshot(status)
         self._source = polygons
         self._index = STRtree(polygons)
         self._cells, codes = project_regions(target, crs, 0, prod(target.shape))
@@ -454,10 +455,20 @@ class CellIntersections:
         Returns:
             Fraction of the target covered by every group. Empty groups give zero.
         """
-        polygon = self._cells[cell]
-        covered = polygon
+        region = self.common_region(cell, groups)
+        return min(1.0, float(region.area / self._cells[cell].area))
+
+    def common_region(self, cell: int, groups: Sequence[Sequence[int]]):
+        """Clip the intersection of group unions to row-major `cell`.
+
+        Returns:
+            Immutable Shapely geometry in target metres, with holes. Unknown
+            sources contribute no area. Consult read-only uint8 `status` in
+            source order (CoverageStatus) before interpreting this lower bound.
+        """
+        covered = self._cells[cell] if groups else Polygon()
         for group in groups:
             if not group or covered.is_empty:
-                return 0.0
+                return Polygon()
             covered = intersection(covered, union_all(self._source[list(group)]))
-        return min(1.0, float(covered.area / polygon.area)) if groups else 0.0
+        return covered

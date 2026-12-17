@@ -66,5 +66,5 @@ class FourierTransformSpectrometer[T = None](Instrument[T]):
     def _cycle(self, start, pixel, channel):
         return None, channel.field or (pixel.row, pixel.col)
 
-    def _rows(self, l1a, indices, scale, optics, basis, area):
-        return reconstruct(self.reconstruction, l1a, indices, scale, basis)
+    def _rows(self, axis, indices, scale, optics, basis, area):
+        return reconstruct(self.reconstruction, axis, indices, scale, basis)

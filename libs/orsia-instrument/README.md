@@ -4,6 +4,8 @@ Use `orsia-instrument` to turn detector readings into radiances. You can start w
 
 Use [`orsia_instrument.selection`](selection.md) to select components from a Level 1B product for retrieval. Before acquisition, you can [apply the same rules to planned components](selection.md#predict-performance-before-acquisition) to select the corresponding Jacobian rows and errors.
 
+For observation planning, [predict the detector command and assess the measurements](#predict-an-observation) before simulating charge.
+
 ## Process an acquisition
 
 Choose an [instrument](#delivered-measurements) and keep the acquisition plan that specifies which pixels to read and when. Here `mounted` combines the instrument, platform and fixed optical mount. Each step returns a [product](src/orsia_instrument/products.py) in memory.
@@ -520,6 +522,7 @@ Import camera components and common scheduling types from `orsia_instrument`. Im
 | Task | Modules |
 | --- | --- |
 | Mount a camera or a configured instrument | `camera.mounted`, `instruments.base` |
+| Predict measurements and compare commands | `acquisition.forecast`, `acquisition.assessment`, `acquisition.search`, `acquisition.orbit` |
 | Plan a scan and interpret detector reads | `acquisition.planning`, `acquisition.scheduling`, `acquisition.reads`, `acquisition.spectra` |
 | Predict charge and response or simulate raw counts | `simulation.prediction`, `simulation.thermal`, `simulation.readout` |
 | Correct and calibrate detector data | `level1.correction`, `level1.calibration` |
@@ -555,15 +558,59 @@ A reset starts a new accumulation of charge. A shutter opening determines when s
 
 ### Plan a scan
 
-`instrument.plan_acquisition` delegates ground-step scans to [`plan_scan`](src/orsia_instrument/acquisition/planning.py). The camera must have a single detector and use `FilterBasedImager` or `SlitOptics`. Other optical models raise `TypeError`. Supply a smooth predicted optical `pose_track` in ITRF, including any mirror rotation. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
+`instrument.plan_acquisition` delegates ground-step scans to [`plan_scan`](src/orsia_instrument/acquisition/planning.py). Automatic selection of the central ray requires one detector with `FilterBasedImager` or `SlitOptics`. For other cameras, supply an optical unit `reference_ray` and a positive `along_track_gsd_m` to `plan_scan` or `AcquisitionMode`. Supply a smooth predicted optical `pose_track` in ITRF, including any mirror rotation. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
 
-**Ground travel.** The planner chooses the central ray of the placed detector or slit. It calls [Geometry’s `ground_travel_clock`](../orsia-geometry/README.md#measure-ground-travel) once to convert cumulative distances into times on WGS84. The clock includes resolved reversals and excludes terrain relief. An invalid interval, unresolved motion or a required ray that misses the ellipsoid raises `ValueError`.
+**Ground travel.** The planner follows the explicit ray or the central ray of the placed detector or slit. It calls [Geometry’s `ground_travel_clock`](../orsia-geometry/README.md#measure-ground-travel) once to convert cumulative distances into times on WGS84. The clock includes resolved reversals and excludes terrain relief. An invalid interval, unresolved motion or a required ray that misses the ellipsoid raises `ValueError`.
 
-**Frame starts.** The first exposure starts at the beginning of the interval. Each subsequent frame starts when the centre has travelled one step from the previous start. Set `along_track_gsd_m` to prescribe a positive step in metres. Otherwise the planner selects two rays half a transverse pitch on either side of the centre. At each start it calls `projected_separation_m` to obtain the current step. The planner adds this step to the cumulative distance and asks the clock for the next start. The transverse pitch is one detector column for a filter imager or one detector row divided by the absolute along-slit magnification for a slit spectrometer.
+**Frame starts.** The first exposure starts at the beginning of the interval. Each subsequent frame starts when the reference sight has travelled one step from the previous start. Set `along_track_gsd_m` to prescribe a positive step in metres. Otherwise the planner selects two rays half a transverse pitch on either side of the centre. At each start it calls `projected_separation_m` to obtain the current step. The planner adds this step to the cumulative distance and asks the clock for the next start. The transverse pitch is one detector column for a filter imager or one detector row divided by the absolute along-slit magnification for a slit spectrometer.
 
 **Exposure ends.** By default, integration ends after the sight travels the step minus `along_track_gap_m`. The gap defaults to zero and must be smaller than each step and nonnegative. With `exposure_s` set, the planner uses that duration in seconds. A nonzero gap or an overlap with the next start raises `ValueError`. A complete exposure can fit even when the next start falls outside the interval.
 
 The returned `AcquisitionPlan` contains one read per selected pixel at the end of each complete exposure, with the shutter open. `pixels` follows `regular_frames` and defaults to the full detector. If no exposure fits, the plan contains no reads. `plan.resolve()` gives the schedule. Pass the same plan and the realized optical pose to `simulate_l0` to evaluate pointing errors without changing the commanded times.
+
+### Predict an observation
+
+Use `MountedInstrument.predict_acquisition(mode=..., interval=..., initial_platform_state=...)` for all nine instrument classes. The prediction retains the command, nominal optical states and platform check. You can query geometric support without computing the product response.
+
+1. Define `AcquisitionMode` in `orsia_instrument.acquisition.forecast`. Its positive `sequence` fixes the original frame index and distance origin. Specify `period_s` with `0 < exposure_s <= period_s`, use the [ground trigger](#plan-a-scan) by omitting the period, or supply an explicit `DetectorSchedule` as `schedule`. Generated frames use the mode's `pixels` and `shutter`, defaulting to all pixels and a continuously open shutter. Pixel callbacks must be deterministic by frame index.
+2. Supply `interval` within `sequence`, both in elapsed SI seconds at the platform UTC epoch. Prediction schedules the full sequence without jitter. It keeps cycles from reset end through collection stop inside the closed interval, including reads after collection stops. The filtered `plan` retains the shutter, read identifiers and original order. Invalid timing, epoch or support raises `ValueError`.
+3. Inspect `platform_check` separately from the measurements. Without [motion evidence](../orsia-geometry/README.md#verify-platform-motion), the check stays `unverified` unless a violation is established. Pass the retained `plan` to `simulate_l0` on the realized platform to replay the same command.
+
+Generated frames apply the same pixel selection to each detector in placement order. The read ID is the original frame number times the total pixel count, plus the number of pixels in preceding placements, plus the row-major offset within the detector. For different pixel selections or timing by detector, use an explicit schedule. Native measurement elements on a multi-detector FPA start with the zero-based placement index.
+
+The following methods accept an optional `through_s` (finite inclusive read cutoff in elapsed seconds), `dem` (terrain for projection, default zero-height WGS84) and `realized` platform. Replaying a different motion preserves the nominal check, original read IDs and schedule. Omit the cutoff to use every read.
+
+- **Point visibility.** `visibility(point)` accepts `orsia_geometry.geolocation.target.GroundPoint(lat_deg, lon_deg)`. For each scene increment, the method samples each open interval at Gauss-Legendre nodes, subdividing at optical time knots. The point must be visible from the pupil and inside at least one [angular rectangle](../orsia-geometry/README.md#find-a-detector-coordinate-or-crossing-time) at a sample. Several reads can share the same field. Geometric inclusion does not establish a nonzero response.
+- **Native coverage.** `coverage(grid=..., cells=..., sampling=...)` uses a projected metric `RasterGrid`, a tuple of distinct zero-based `(row, column)` addresses and a `FootprintDiscretization`. It projects each angular rectangle separately, then clips the union to each cell. `fractions` gives the area of the union of available reads divided by the cell area in row-major cell order. An unknown source that could increase this fraction gives `None`. The study grid leaves the instrument and its product unchanged.
+- **Measurement support.** `assess(target, rules=...)` applies the instrument's L1B formation and [selection](selection.md#predict-performance-before-acquisition) rules. Omit `target` for the whole product. Supply a tuple of cell addresses for a `Swath` product, or a point for any instrument. For a point, native products retain their cycles and views. A swath groups point hits with unit spatial weights, without an area threshold. Point fractions are `None`. For registered cells, the method applies the inclusive `Swath.minimum_coverage` to individual components and their common area. Reconstruction requires common support across the modulation states.
+
+`visibility` and `coverage` return `ReadGeometry` with contributing `read_ids`. Both `ReadGeometry` and `Assessment` retain scene increments in `contributions`, including pending reads. The useful windows start after the previous read in the reset cycle, including dark or reference predecessors. `Channel.fields` retains separate rectangles; `Channel.field` gives their envelope. `resolve()` keeps cumulative windows for simulation.
+
+`Assessment.measurements` gives component labels, availability, contributing read IDs and cycle closure before selection. The calculation assumes nominal telemetry, applies onboard grouping and checks calibration with the instrument response. Both spectral reconstructions use the L1B rank threshold. Predicted availability excludes later telemetry losses, saturation and noise. Incompatible calibration, reference counters or onboard groups raise `ValueError` during assessment. Native geometry remains available independently. An empty plan gives no measurements and an `empty_request` rejection.
+
+### Compare observations and plan an orbit
+
+Pass the same request object to `find_observations` as its second argument and to `OrbitPlanner.plan_orbit` as a value in the `requests` mapping. Import the following requests and `SpeedProfile` from `orsia_instrument.acquisition.objectives`:
+
+| Request | Admission test |
+| --- | --- |
+| `VisibilityRequest` | At least one sampled hit on `point`. |
+| `CoverageRequest` | The union fraction reaches `minimum_coverage` in every requested cell of the study grid. |
+| `MeasurementRequest` | At least one selected complete measurement for the point or each requested product cell. `rules.required` can specify a sufficient subset of labels. `rules.require_complete` still applies. Registered components must meet the common coverage threshold together. |
+| `SiteRequest` | A continuous centred scene on the product grid with `rules`, or on the independent grid specified by `coverage`. Only this request applies scene margins and optional speed constraints. |
+
+`orsia_instrument.acquisition.search.find_observations` tests `starts_s` in ascending order and the pointing laws in `Adjustments.platform_pointing` in supplied order. Omission keeps the nominal value. Each distinct finite departure must lie in the closed `Adjustments.start` window. Without a window only the original departure is valid. The mode can prohibit changes with `allow_start` or `allow_pointing`. Invalid changes raise `ValueError`.
+
+The search translates relative commands, skips sequences outside pose support and keeps complete cycles in the passage intersection. Each attempt starts from the same platform state. `solutions` requires verified motion and an admitted objective. `rejected` contains violations. `unverified` includes unresolved geometry and possible point visits between samples. The `report` contains `ReadGeometry` or `Assessment` according to the request.
+
+Use `OrbitPlanner` from `orsia_instrument.acquisition.orbit` with an initial state, orbit end and finite tuple of `ScanCommand` candidates. Each command specifies a mode and optionally a pointing law and a replacement product `grid` for a swath. For scene requests, grid rows follow the straight reference track in projected metres and columns increase to the right.
+
+1. For a scene, combine admitted areas within the scan. [Continuous scenes](../orsia-geometry/README.md#continuous-scenes) must meet the specified `length_m`, or span as many consecutive lines as there are columns. Along-track and across-track margins each default to 10% of the corresponding useful dimension.
+2. If the scene requires `slowdown`, also set `tolerance_m_s` on the request. Supply the `speeds` callback to either search to obtain a `SpeedProfile` for the command and slowdown. Geometry calculates simultaneous WGS84 speeds using angular velocity relative to ITRF. The absolute difference between reference ray speed and nadir speed divided by `slowdown` must stay within tolerance from first integration to last, including gaps. A pass requires all extrema or a guaranteed error bound.
+3. Explore commands by sequence start, then generation order. Try omission before inclusion. Inclusion requires a successful transition from the preceding final state. Check the return to the nominal law at `stop_s` before ranking. `OrbitPlan.phases` retains the resulting platform laws, including idle intervals.
+4. Maximize the number of distinct satisfied identifiers. For each scene request, retain the scene with minimum `abs(along_error_m) / length_m + abs(across_error_m) / width_m`. Other objectives have zero cost. Minimize the sum of costs at equal request count. Keep the first equal result. `SiteReport.read_ids` identifies the supporting reads in `scan.plan.resolve()` order.
+
+This exhaustive subset search suits small candidate sets. `explored` records the tested commands. The result only ranks those commands and the supplied footprint discretization. The planner does not synthesize transitions, search continuous departure times or model moving mirrors.
 
 ### Calculate the difference between interferometer ports
 

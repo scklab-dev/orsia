@@ -3,21 +3,60 @@
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from math import prod
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.sparse import lil_array
 
 from orsia_foundations.grid import SpectralCoordinate, SpectralGrid
 from orsia_foundations.time import TimeInterval
-from orsia_foundations.timebase import OpticalWindows
-from orsia_geometry.footprints import CellIntersections
+from orsia_geometry.footprints import CellIntersections, CoverageStatus
 from orsia_geometry.geolocation.pose import OpticalPoseModel
 from orsia_geometry.sights import locate_centers, locate_footprints
 
 from ..acquisition.read_charge import _coefficient_vector
 from ..acquisition.reads import MeasurementStatus as Status
+from ..acquisition.scheduling import _increment_starts
 from ..products import L1B, EffectiveResponse, Measurement, RadianceComponent
 from .channels import Viewing, resolve_channels
+
+if TYPE_CHECKING:
+    from ..acquisition.scheduling import ReadSchedule
+    from ..products import Channel
+
+
+@dataclass(frozen=True, slots=True)
+class SampleSupport:
+    """Input to formation without a signal or a noise model.
+
+    Attributes:
+        channel: Optical coordinates shared by the sample.
+        indices: Native positions in the resolved schedule.
+        status: Availability before spectral calibration.
+        role: Scene, dark or reference.
+        divisor: Relative weighted exposure in seconds for rate samples, else one.
+    """
+
+    channel: Channel
+    indices: tuple[int, ...]
+    status: Status
+    role: str
+    divisor: float
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class FormationInputs:
+    """Sample support in downlink order.
+
+    Attributes:
+        timing: Borrowed native schedule.
+        samples: Optical states and availability after downlink grouping.
+        through_s: Inclusive read watermark in elapsed seconds.
+    """
+
+    timing: ReadSchedule
+    samples: tuple[SampleSupport, ...]
+    through_s: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,28 +88,32 @@ def form_product(instrument, l1a, navigation) -> L1B:
     camera = spectral.camera or instrument.camera
     channels = _restart_channels(instrument, l1a, camera)
     swath = instrument.swath
-    centers, footprints = _locate(t, channels, navigation, instrument.surface, swath)
+    centers, footprints = locate_support(
+        t, channels, navigation, instrument.surface, None if swath is None else swath.sampling
+    )
     pose = navigation if navigation is not None else _local_pose(t)
     acquisition = camera.acquisition(
         t,
         pose,
         time_samples_per_exposure=instrument.time_samples_per_exposure,
     )
-    increments = _increments(l1a)
-    sensitivity, projection = _calibrate(l1a, acquisition, increments, spectral, instrument)
-    basis = _basis(instrument, acquisition, projection)
+    axis = FormationInputs(
+        t,
+        tuple(
+            SampleSupport(s.channel, s.indices, s.status, s.role, s.divisor) for s in l1a.samples
+        ),
+        l1a.through_s,
+    )
+    sensitivity, projection, basis = calibrate_support(instrument, axis, acquisition)
     rows = []
     measurements = []
-    for element, indices, overlaps, cell, area in _cycles(instrument, l1a, footprints):
-        formed = instrument._rows(l1a, indices, sensitivity, camera.instrument, basis, area)
-        common = None
-        if overlaps is not None:
-            if not formed:
-                formed = [Row("unregistered", {}, Status.REGISTRATION_FAILED)]
-            formed, common = _coverage(formed, l1a, instrument, overlaps, cell)
-        measurement = _measurement(l1a, element, indices, formed, common, swath)
+    overlaps = None if footprints is None else CellIntersections(footprints, swath.grid)
+    for element, start, closed, formed, common, ok in form_rows(
+        instrument, axis, sensitivity, camera.instrument, basis, overlaps
+    ):
         rows.extend(formed)
-        measurements.append(measurement)
+        components = tuple(_component(row, l1a.samples) for row in formed)
+        measurements.append(Measurement(element, start, components, closed, common, ok))
     weights = _matrix(rows, len(l1a.samples))
     unit = "W m^-2 sr^-1" + (
         " (m^-1)^-1" if basis is not None else "" if instrument.modulated else " nm^-1"
@@ -140,33 +183,32 @@ def _local_pose(t):
     return OpticalPoseModel(interval, identity)
 
 
-def _windows(t):
-    bounds = t.windows.bounds_s.copy()
-    prev = t._previous_read
-    starts = np.where(prev >= 0, t.accumulation_bounds_s[prev, 1], t.accumulation_bounds_s[:, 0])
-    np.maximum(bounds, starts[:, None, None], out=bounds)
-    transmission = t.windows.transmittance
-    if transmission is not None:
-        transmission = np.where(bounds[:, :, 0] == bounds[:, :, 1], 0.0, transmission)
-    return OpticalWindows(bounds, transmission)
+def locate_support(t, channels, navigation, surface, sampling):
+    """Project `channels` on `surface` with `navigation` and incremental timing `t`.
 
-
-def _locate(t, channels, navigation, surface, swath):
+    Returns:
+        Centres and optional footprints at `sampling` resolution in read order.
+    Raises:
+        ValueError: A swath lacks navigation.
+    """
     if navigation is None:
-        if swath is not None:
+        if sampling is not None:
             raise ValueError("a swath requires reconstructed navigation")
         return None, None
-    fields = {}
+    fields = defaultdict(list)
+    starts = _increment_starts(t)
     for i, ch in enumerate(channels):
         p = t.pixels.at(i)
-        fields[p.detector, p.row, p.col] = ch
+        fields[p.detector, p.row, p.col].append((starts[i], ch))
+    for entries in fields.values():
+        entries.sort(key=lambda item: item[0])
     viewing = Viewing(fields)
-    windows = _windows(t)
+    windows = t.increment_windows()
     bounds = windows.bounds_s
     lengths = bounds[:, :, 1] - bounds[:, :, 0]
     if windows.transmittance is not None:
         lengths *= windows.transmittance
-    times = t.accumulation_bounds_s.mean(axis=1)
+    times = (starts + t.accumulation_bounds_s[:, 1]) / 2
     np.divide(
         (bounds.mean(axis=2) * lengths).sum(axis=1),
         lengths.sum(axis=1),
@@ -174,10 +216,10 @@ def _locate(t, channels, navigation, surface, swath):
         where=lengths.sum(axis=1) > 0,
     )
     centers = locate_centers(t.pixels, times, viewing, navigation, surface, epoch_utc=t.epoch)
-    if swath is None:
+    if sampling is None:
         return centers, None
     return centers, locate_footprints(
-        t.pixels, windows, viewing, navigation, surface, swath.sampling, epoch_utc=t.epoch
+        t.pixels, windows, viewing, navigation, surface, sampling, epoch_utc=t.epoch
     )
 
 
@@ -189,7 +231,9 @@ def planned_coverage(instrument, timing, navigation):
     """
     channels = resolve_channels(instrument, instrument.camera, timing)
     grid = instrument.swath.grid
-    _, footprints = _locate(timing, channels, navigation, instrument.surface, instrument.swath)
+    _, footprints = locate_support(
+        timing, channels, navigation, instrument.surface, instrument.swath.sampling
+    )
     overlaps = CellIntersections(footprints, grid)
     result = np.zeros(prod(grid.shape), dtype=np.float64)
     cal = instrument.detector_calibration
@@ -203,10 +247,10 @@ def planned_coverage(instrument, timing, navigation):
     return result.reshape(grid.shape)
 
 
-def _increments(l1a):
-    t = l1a.timing
-    w = lil_array((len(l1a.samples), len(t.read_ids)), dtype=np.float64)
-    for row, s in enumerate(l1a.samples):
+def _increments(axis):
+    t = axis.timing
+    w = lil_array((len(axis.samples), len(t.read_ids)), dtype=np.float64)
+    for row, s in enumerate(axis.samples):
         for i in s.indices:
             w[row, i] = 1.0
             if t._previous_read[i] >= 0:
@@ -214,14 +258,14 @@ def _increments(l1a):
     return w.tocsr()
 
 
-def _calibrate(l1a, acquisition, increments, spectral, instrument):
+def _calibrate(axis, acquisition, increments, spectral, instrument):
     flat = increments @ acquisition.charge(_Flat()).electrons
     if instrument.modulated:
         scale = np.array(
-            [(spectral.scales or {}).get(s.channel.band, np.nan) for s in l1a.samples],
+            [(spectral.scales or {}).get(s.channel.band, np.nan) for s in axis.samples],
             dtype=np.float64,
         )
-        divisor = np.array([s.divisor for s in l1a.samples], dtype=np.float64)
+        divisor = np.array([s.divisor for s in axis.samples], dtype=np.float64)
         scale[~np.isfinite(flat)] = np.nan
         if instrument.reconstruction is not None:
             scale[np.isfinite(flat)] = 1.0
@@ -229,41 +273,105 @@ def _calibrate(l1a, acquisition, increments, spectral, instrument):
     else:
         scale = flat.copy()
         if spectral.sensitivity is not None:
-            law = _coefficient_vector(l1a.timing, spectral.sensitivity)
+            law = _coefficient_vector(axis.timing, spectral.sensitivity)
             law[law <= 0] = np.nan
-            scale = np.array([law[list(s.indices)].sum() for s in l1a.samples], dtype=np.float64)
+            scale = np.array([law[list(s.indices)].sum() for s in axis.samples], dtype=np.float64)
         scale[~(flat > 0)] = np.nan
         factor = np.divide(scale, flat, out=np.zeros_like(flat), where=flat > 0)
     scale[~np.isfinite(scale) | (scale <= 0)] = np.nan
     return scale, increments.multiply(factor[:, None]).tocsr()
 
 
-def _cycles(instrument, l1a, footprints):
-    t = l1a.timing
-    indices = [i for i, s in enumerate(l1a.samples) if s.role == "scene"]
-    if footprints is not None:
-        grid = instrument.swath.grid
-        overlap = CellIntersections(footprints, grid)
-        by_read = {l1a.samples[i].indices[0]: i for i in indices}
-        for cell in range(prod(grid.shape)):
-            fractions = overlap.fractions(cell)
-            area = {}
-            for j in fractions.keys() & by_read.keys():
-                i = by_read[j]
-                fraction = min(fractions.get(k, 0.0) for k in l1a.samples[i].indices)
-                if fraction > 0:
-                    area[i] = fraction
-            yield divmod(cell, grid.shape[1]), sorted(area), overlap, cell, area
+def calibrate_support(instrument, axis, acquisition):
+    """Calibrate the sample `axis` with the `instrument` response of `acquisition`.
+
+    Returns:
+        Sensitivity, projection from cumulative reads, and optional spectral basis.
+    """
+    increments = _increments(axis)
+    sensitivity, projection = _calibrate(
+        axis, acquisition, increments, instrument.spectral_responses, instrument
+    )
+    return sensitivity, projection, _basis(instrument, acquisition, projection)
+
+
+def form_rows(instrument, axis, sensitivity, optics, basis, overlaps=None, cells=None):
+    """Form calibrated rows from sample support alone.
+
+    Args:
+        instrument: Product definition.
+        axis: Read timing and sample availability.
+        sensitivity: Calibration scale per sample.
+        optics: Estimated optical model.
+        basis: Optional calibrated spectral response.
+        overlaps: Native footprint intersections for a registered product.
+        cells: Requested row-major cells or None for the full product.
+    Yields:
+        Element, cycle start in seconds, closure, rows, common area and admission.
+        Without intersections a swath uses a single point with unit hit weights.
+    """
+    for element, indices, cell, area in _cycles(instrument, axis, overlaps, cells):
+        formed = instrument._rows(axis, indices, sensitivity, optics, basis, area)
+        common = None
+        ok = True
+        if overlaps is not None:
+            if not formed:
+                formed = [Row("unregistered", {}, Status.REGISTRATION_FAILED)]
+            formed, common = _coverage(formed, axis, instrument, overlaps, cell)
+            ok = common is not None and common >= instrument.swath.minimum_coverage
+        start, closed = _span(axis, indices)
+        yield element, start, closed, formed, common, ok
+
+
+def _cycles(instrument, axis, overlap, cells):
+    t = axis.timing
+    indices = [i for i, s in enumerate(axis.samples) if s.role == "scene"]
+    if instrument.swath is not None:
+        if overlap is None:
+            hits = [i for i in indices if axis.samples[i].status != Status.NO_CONTRIBUTION]
+            yield (), hits, None, dict.fromkeys(hits, 1.0)
+            return
+        yield from _registered(instrument.swath.grid, axis, indices, overlap, cells)
         return
     groups = defaultdict(list)
     for i in indices:
-        sample = l1a.samples[i]
+        sample = axis.samples[i]
         j = sample.indices[0]
         pixel = t.pixels.at(j)
         start = _increment_start(t, j)
-        groups[instrument._cycle(start, pixel, sample.channel)].append(i)
+        cycle, element = instrument._cycle(start, pixel, sample.channel)
+        if len(instrument.fpa.placements) > 1:
+            placement = next(
+                k
+                for k, p in enumerate(instrument.fpa.placements)
+                if p.detector.detector_id == pixel.detector
+            )
+            element = (placement, *element)
+        groups[cycle, element].append(i)
     for (_, element), members in groups.items():
-        yield element, members, None, None, None
+        yield element, members, None, None
+
+
+def _registered(grid, axis, indices, overlap, cells):
+    by_read = {axis.samples[i].indices[0]: i for i in indices}
+    unknown = {
+        i
+        for i in indices
+        if any(overlap.status[j] != CoverageStatus.COMPLETE for j in axis.samples[i].indices)
+    }
+    for cell in range(prod(grid.shape)) if cells is None else cells:
+        fractions = overlap.fractions(cell)
+        area = {}
+        for j in fractions.keys() & by_read.keys():
+            i = by_read[j]
+            fraction = min(fractions.get(k, 0.0) for k in axis.samples[i].indices)
+            if fraction > 0:
+                area[i] = fraction
+        # Keep potential sources for the availability test. No coefficient
+        # involving an unknown area may survive the coverage check.
+        for i in unknown:
+            area[i] = 1.0
+        yield divmod(cell, grid.shape[1]), sorted(area), cell, area
 
 
 def _increment_start(t, j):
@@ -271,29 +379,19 @@ def _increment_start(t, j):
     return t.accumulation_bounds_s[prev, 1] if prev >= 0 else t.accumulation_bounds_s[j, 0]
 
 
-def _measurement(l1a, element, indices, rows, common, swath):
-    t = l1a.timing
-    reads = [j for i in indices for j in l1a.samples[i].indices]
+def _span(axis, indices):
+    t = axis.timing
+    reads = [j for i in indices for j in axis.samples[i].indices]
     start = min((_increment_start(t, i) for i in reads), default=t.accumulation_bounds_s[0, 0])
     end = max((t.accumulation_bounds_s[i, 1] for i in reads), default=None)
     if end is None:
         end = t.accumulation_bounds_s[:, 1].max()
-    components = []
-    for row in rows:
-        value = (
-            sum(w * l1a.samples[i].signal for i, w in row.weights.items())
-            if row.weights
-            else np.nan
-        )
-        components.append(RadianceComponent(row.label, value, row.status, row.coverage, row.sigma))
-    return Measurement(
-        element,
-        float(start),
-        tuple(components),
-        bool(l1a.through_s >= end),
-        common,
-        common is None or common >= swath.minimum_coverage,
-    )
+    return float(start), bool(axis.through_s >= end)
+
+
+def _component(row, samples):
+    value = sum(w * samples[i].signal for i, w in row.weights.items()) if row.weights else np.nan
+    return RadianceComponent(row.label, value, row.status, row.coverage, row.sigma)
 
 
 def _matrix(rows, n):
@@ -310,48 +408,66 @@ def reason_for(sample, scale):
     Returns:
         The sample status or an invalid sensitivity flag.
     """
-    if not sample.valid:
+    if sample.status:
         return sample.status
     return Status.VALID if np.isfinite(scale) else Status.INVALID_SENSITIVITY
 
 
-def single(l1a, i, scale, label):
-    """Calibrate `l1a` sample `i` using its `scale`.
+def single(axis, i, scale, label):
+    """Calibrate `axis` sample `i` using its `scale`.
 
     Returns:
         One row with the supplied `label`.
     """
-    status = reason_for(l1a.samples[i], scale[i])
+    status = reason_for(axis.samples[i], scale[i])
     return Row(label, {i: 1 / scale[i]} if not status else {}, status)
 
 
-def _coverage(rows, l1a, instrument, overlaps, cell):
+def coverage_groups(instrument, positions):
+    """Partition native `positions` for one component of `instrument`.
+
+    Returns:
+        Groups to intersect after taking the union within each group. Each
+        modulation state of a reconstruction must cover the same region.
+    """
+    return [[j] for j in positions] if instrument.reconstruction is not None else [positions]
+
+
+def _coverage(rows, axis, instrument, overlaps, cell):
     groups = []
+    certain = []
     admitted = []
     for row in rows:
-        group = [j for i in row.weights for j in l1a.samples[i].indices]
-        # A reconstruction requires common support across all modulation states.
-        required = [[j] for j in group] if instrument.reconstruction is not None else [group]
+        group = [j for i in row.weights for j in axis.samples[i].indices]
+        required = coverage_groups(instrument, group)
         groups.extend(required)
         coverage = overlaps.common(cell, required)
-        if row.weights and coverage < instrument.swath.minimum_coverage:
-            row = replace(row, weights={}, status=Status.INCOMPLETE_SUPPORT)
-        if not row.weights and row.status == Status.NO_CONTRIBUTION:
-            row = replace(row, status=Status.REGISTRATION_FAILED)
+        if any(overlaps.status[j] != CoverageStatus.COMPLETE for j in group):
+            coverage = None
+            row = replace(row, weights={}, status=Status.INVALID_GEOMETRY)
+        else:
+            certain.extend(required)
+            if row.weights and coverage < instrument.swath.minimum_coverage:
+                row = replace(row, weights={}, status=Status.INCOMPLETE_SUPPORT)
+            if not row.weights and row.status == Status.NO_CONTRIBUTION:
+                row = replace(row, status=Status.REGISTRATION_FAILED)
         admitted.append(replace(row, coverage=coverage))
-    return admitted, overlaps.common(cell, groups)
+    common = overlaps.common(cell, groups)
+    if len(certain) < len(groups) and common < (overlaps.common(cell, certain) if certain else 1.0):
+        common = None
+    return admitted, common
 
 
-def coadd(l1a, indices, scale, area, label):
-    """Combine `l1a` sample `indices` using overlap `area` and calibration `scale`.
+def coadd(axis, indices, scale, area, label):
+    """Combine `axis` sample `indices` using overlap `area` and calibration `scale`.
 
     Returns:
         One row with the supplied `label`, excluding invalid samples from both sums.
     """
-    use = [i for i in indices if not reason_for(l1a.samples[i], scale[i])]
+    use = [i for i in indices if not reason_for(axis.samples[i], scale[i])]
     if not use:
         status = (
-            reason_for(l1a.samples[indices[0]], scale[indices[0]])
+            reason_for(axis.samples[indices[0]], scale[indices[0]])
             if indices
             else Status.NO_CONTRIBUTION
         )
@@ -369,8 +485,8 @@ def _basis(instrument, acquisition, projection):
     return projection @ acquisition.prepare_spectral_response(grid).coefficients * 100.0
 
 
-def reconstruct(config, l1a, indices, scale, basis, *, ambiguous=False):
-    """Invert `basis` on `l1a` sample `indices` with `scale` and reconstruction `config`.
+def reconstruct(config, axis, indices, scale, basis, *, ambiguous=False):
+    """Invert `basis` on `axis` sample `indices` with `scale` and reconstruction `config`.
 
     Returns:
         One row per wavenumber, flagged if `ambiguous`, invalid or rank deficient.
@@ -382,7 +498,7 @@ def reconstruct(config, l1a, indices, scale, basis, *, ambiguous=False):
     if len(indices) < len(sigma):
         return missing
     for i in indices:
-        reason = reason_for(l1a.samples[i], scale[i])
+        reason = reason_for(axis.samples[i], scale[i])
         if reason:
             return [replace(row, status=reason) for row in missing]
     design = basis[indices]

@@ -119,12 +119,16 @@ class MosaicImager[T = None](_FixedFilters[T]):
         h, w = self.pattern_rc
         return start, (pixel.row // h, pixel.col // w)
 
-    def _rows(self, l1a, indices, scale, optics, basis, area):
+    def _rows(self, axis, indices, scale, optics, basis, area):
         if self.bands is None:
-            return Instrument._rows(self, l1a, indices, scale, optics, basis, area)
+            return Instrument._rows(self, axis, indices, scale, optics, basis, area)
         return [
             coadd(
-                l1a, [i for i in indices if l1a.samples[i].channel.band == band], scale, area, band
+                axis,
+                [i for i in indices if axis.samples[i].channel.band == band],
+                scale,
+                area,
+                band,
             )
             for band in self.bands
         ]

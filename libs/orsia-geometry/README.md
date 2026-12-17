@@ -81,6 +81,16 @@ mount = OpticalMount(
 pose = platform.optical_pose(mount)
 ```
 
+## Verify platform motion
+
+For [observation planning](../orsia-instrument/README.md#predict-an-observation), supply `Platform.agility` and an initial `PlatformState`. Import the limits, states, profiles and `check_platform` from `orsia_geometry.geolocation.agility`. The checker uses the nominal law without jitter. A missing model or state leaves the check `unverified` unless a violation is established. An empty command has no final state.
+
+`PlatformAgility` limits roll, pitch and yaw relative to simultaneous nadir in radians, using intrinsic ZYX rotations. Rate and acceleration limits apply to absolute components relative to GCRS on platform XYZ axes, in rad/s and rad/s². Use the same UTC epoch for availability, the optional `Slew` and the integration interval. A supplied slew starts at availability. At both joins the attitude matrices and body rates must match within an absolute tolerance of `1e-12` per entry. The tracking time before the first integration must reach `settling_time_s`, unless the initial state already follows the law and is settled.
+
+The `profile` callback receives the platform law and each closed phase interval. Supply `MotionProfile.derivatives` for that law, including the endpoints. `times_s` adds regime boundaries and interior extrema. Set `exhaustive` only when the model guarantees continuous joins and complete extrema. Alternatively, supply guaranteed `MotionBounds`. The checker tests endpoints and supplied times against inclusive limits. A violation gives `failed`. Conforming samples without a guarantee, or an enclosure extending beyond the limits, leave the interval `unverified`. Only `passed` provides a chainable final state at the last integration end.
+
+For ground speed, `geolocation.travel.ground_speeds` uses the angular velocity relative to **ITRF**. At the first ray contact it computes the rigid velocity due to platform translation and rotation. It then adjusts the range rate so the contact velocity lies in the WGS84 tangent plane. The simultaneous nadir velocity follows from the east and north velocities of the platform origin and the two local curvature radii. A missed or grazing ray provides no speed guarantee.
+
 ## Geolocation at a known exposure time
 
 The pupil coincides with the platform origin and the optical axes align with the platform axes. The optical +Z ray therefore points at nadir. Trace this ray at the three times defined above. Each row of `directions_i` is a unit vector in optical axes.
@@ -154,8 +164,9 @@ Use `surface="ellipsoid"` for zero ellipsoidal height or a `TerrainSurface` for 
 
 ## Find a detector coordinate or crossing time
 
-Combine the pose and surface above with a [detector projection](../orsia-instrument/README.md#geolocate-detector-coordinates). Supply the site's WGS84 latitude and longitude in radians.
+Supply the pose, surface and WGS84 site latitude and longitude in radians. To obtain detector coordinates, also provide a [detector projection](../orsia-instrument/README.md#geolocate-detector-coordinates).
 
+- **Angular fields:** `orsia_geometry.geolocation.detector.field_visibility` tests one WGS84 point in radians at a float64 vector of elapsed seconds. Supply the optical pose, terrain or `"ellipsoid"`, and `fields` as half-open `(x0, x1, y0, y1)` bounds on optical slopes `(x/z, y/z)` for positive `z`. Each returned `GeolocationStatus` code is `OK` only for an unobstructed direction inside at least one rectangle. Gaps between rectangles stay outside the field.
 - **Known time:** `ground_to_detector` returns continuous `(row, column)` coordinates at that instant. Check the status for a blocked view (`OCCLUDED`) or a direction outside the field (`OUT_OF_FIELD`). See [detector mappings](reference.md#geolocation-at-a-known-exposure-time).
 - **Unknown time:** for a pushbroom detector, `solve_scan_plane_crossing` finds when the site crosses a fixed physical row and returns the time and detector coordinates. Choose a single sweep with a continuous, strictly monotone crossing function. For a fixed slit column, use [the column solver](reference.md#invert-the-physical-pushbroom-model) with a wavelength-specific projection.
 
@@ -173,6 +184,12 @@ For two bands, pass their `PixelFootprints` directly to `orsia_geometry.footprin
 ![Each band counts overlapping footprints once. The dark region shows the ground that belongs to both unions.](diagrams/band-coverage.svg)
 
 For more than two bands, different pairs can overlap in different places. The [eight-band example](../orsia-instrument/selection.md#check-coverage-of-a-ground-line) intersects all eight unions with the same target to measure the fraction of that target visible in every band.
+
+### Continuous scenes
+
+`orsia_geometry.footprints.CellIntersections.common_region` returns the metric geometry before area normalization. Each group contains source indices. The method intersects the cell with each group union, preserving disconnected components and holes. Check the per-source `status` before treating an empty intersection as a known gap.
+
+`orsia_geometry.scenes.continuous_scenes` uses a straight orthogonal scan grid. Its origin is the first grid corner. It clips the union of admitted cell regions to each trial interval. For a fixed length, it tests the centred start within the permitted range, the range endpoints, starts where either cut meets a contour vertex and midpoints between these events. For a square in samples, it tests consecutive whole rows. Only an interior component whose closure covers the site and meets both cuts over positive widths qualifies. Point contacts do not connect components. The maximal unbroken segment containing the site sets the local width and transverse centre. Both margin comparisons include equality. The result describes the supplied polygons at their sampling precision.
 
 ## Transfer measurements to a grid
 

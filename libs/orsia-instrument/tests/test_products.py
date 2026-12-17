@@ -11,10 +11,21 @@ from orsia_foundations.grid import SpectralCoordinate
 from orsia_foundations.radiometry import RadianceSegment, TabulatedRadianceSpectrum
 from orsia_foundations.time import TimeInterval
 from orsia_geometry.earth.geodetic import to_geocentric
-from orsia_geometry.frames import CartesianStates
+from orsia_geometry.earth.terrain import ElevationGrid, TerrainSurface
+from orsia_geometry.frames import CartesianStates, frame_rotations
+from orsia_geometry.geolocation.agility import (
+    MotionBounds,
+    MotionProfile,
+    PlatformAgility,
+    PlatformState,
+    Slew,
+    check_platform,
+)
 from orsia_geometry.geolocation.jitter import JitterHistory
+from orsia_geometry.geolocation.pointing import Nadir
 from orsia_geometry.geolocation.pose import OpticalMount, OpticalPoseModel, Platform
 from orsia_geometry.geolocation.status import GeolocationStatus
+from orsia_geometry.geolocation.target import GroundPoint
 from orsia_geometry.remap.grids.affine import RasterGrid
 from orsia_geometry.sights import FootprintDiscretization
 from orsia_instrument import (
@@ -37,8 +48,20 @@ from orsia_instrument import (
     SteppedOPD,
     regular_frames,
 )
+from orsia_instrument.acquisition.assessment import Assessment
+from orsia_instrument.acquisition.forecast import AcquisitionMode
+from orsia_instrument.acquisition.objectives import (
+    CoverageRequest,
+    MeasurementRequest,
+    SiteRequest,
+    SpeedProfile,
+    VisibilityRequest,
+)
+from orsia_instrument.acquisition.orbit import OrbitPlanner, ScanCommand
 from orsia_instrument.acquisition.reads import MeasurementStatus as Status
 from orsia_instrument.acquisition.reads import ReadFlag
+from orsia_instrument.acquisition.scheduling import ShutterSchedule
+from orsia_instrument.acquisition.search import Adjustments, find_observations
 from orsia_instrument.errors import ErrorSource, JointErrors
 from orsia_instrument.instruments import (
     DetectorCalibration,
@@ -58,6 +81,7 @@ from orsia_instrument.instruments import (
     SpectralResponses,
     Swath,
 )
+from orsia_instrument.selection import SelectionRejection, SelectionRules
 from orsia_instrument.simulation.readout import AcquisitionNoise, ReadoutParameters
 
 SPAN = TimeInterval(datetime(2026, 1, 1, tzinfo=UTC), 0, 0.02)
@@ -379,8 +403,8 @@ def test_variable_and_multiorder_retain_separate_pass_samples():
             assert a.samples[0].channel.filter_m == 0.0
 
 
-def test_slit_coordinate_and_radiance():
-    inst = SlitSpectrometer(
+def _slit():
+    return SlitSpectrometer(
         **setup((1, 2)),
         slit_x_bounds_m=(-5e-6, 5e-6),
         slit_y_bounds_m=(-5e-6, 5e-6),
@@ -390,17 +414,16 @@ def test_slit_coordinate_and_radiance():
         dispersion_m_per_nm=5e-6,
         optical_psf=PSF,
     )
+
+
+def test_slit_coordinate_and_radiance():
+    inst = _slit()
     _, a, b = run(inst, regular_plan(inst, 0.02))
     assert [s.channel.wavelength_nm for s in a.samples] == [503.0, 505.0]
     np.testing.assert_allclose(b.values, [2.0, 2.0], rtol=1e-4)
 
 
-def test_reconstruction_and_spectral_ambiguity():
-    class LinearDensity:
-        def spectrum(self, ray, t_s, lambda_nm):
-            sigma = 1e9 / lambda_nm
-            return (0.0006 - 0.0002 * (sigma - 1.96e6) / 41000) * 1e9 / lambda_nm**2
-
+def _spectrometers():
     config = Reconstruction((1.96e6, 2.001e6), 1e4, 1e-9)
     law = SteppedOPD(validity=SPAN, switch_times_s=(0.01,), paths_m=(0.0, 1.01e-5))
     ft = FourierTransformSpectrometer(**setup(), sweep=law, plus_port=port(), reconstruction=config)
@@ -414,6 +437,16 @@ def test_reconstruction_and_spectral_ambiguity():
         transmission=STOP,
         plus_region=SHSPortRegion(row_bounds=(0, 1), column_bounds=(0, 3)),
     )
+    return ft, shs
+
+
+def test_reconstruction_and_spectral_ambiguity():
+    class LinearDensity:
+        def spectrum(self, ray, t_s, lambda_nm):
+            sigma = 1e9 / lambda_nm
+            return (0.0006 - 0.0002 * (sigma - 1.96e6) / 41000) * 1e9 / lambda_nm**2
+
+    ft, shs = _spectrometers()
     for inst, duration in [(ft, 0.01), (shs, 0.02)]:
         _, a, b = run(inst, regular_plan(inst, duration), scene=LinearDensity())
         assert b.measurements[0].complete
@@ -681,3 +714,529 @@ def test_mosaic_scan_derives_band_order_and_rejects_mixed_acquisitions():
             uniform,
             spectral_responses=SpectralResponses(camera=inst.camera),
         )
+
+
+IDENTITY = OpticalMount(np.zeros(3, dtype=np.float64), np.eye(3, dtype=np.float64))
+
+
+def test_predict_resume_and_replay():
+    instrument = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    mounted = instrument.mount_on(_platform(), mount=IDENTITY)
+    mode = AcquisitionMode(
+        sequence=SPAN,
+        period_s=0.005,
+        exposure_s=0.005,
+        pixels=lambda k: () if k == 1 else ((0, 0),),
+        shutter=ShutterSchedule(
+            bounds_s=np.array([[0, 0.012], [0.014, 0.016]], dtype=np.float64),
+            transmittance=np.array([0.6, 0.8], dtype=np.float64),
+        ),
+    )
+    full = mounted.predict_acquisition(mode=mode, interval=SPAN)
+    part = mounted.predict_acquisition(
+        mode=mode, interval=replace(SPAN, start_s=0.001, stop_s=0.015)
+    )
+    assert part.plan.detector.cycles == full.plan.detector.cycles[1:2]
+    assert part.channels == full.channels[1:2]
+    assert part.plan.shutter is full.plan.shutter
+    site = GroundPoint(0, 0)
+    seen = part.assess(site)
+    assert seen.measurements[0].complete and seen.measurements[0].components[0].read_ids == (2,)
+    assert seen.contributions[0].windows == ((0.01, 0.012, 0.6), (0.014, 0.015, 0.8))
+    assert not part.assess(GroundPoint(0, 1)).measurements[0].complete
+    assert part.platform_check.status == "unverified"
+    empty = mounted.predict_acquisition(mode=mode, interval=replace(SPAN, start_s=0.019))
+    rejection = empty.assess(site).selection
+    assert isinstance(rejection, SelectionRejection) and rejection.reason == "empty_request"
+    with pytest.raises(ValueError):
+        part.assess(site, through_s=np.nan)
+    jitter = JitterHistory(
+        SPAN.epoch, np.array([0, 0.02], dtype=np.float64), np.full((2, 3), 1e-6, dtype=np.float64)
+    )
+    for motion in (None, jitter):
+        actual = replace(mounted, platform=replace(mounted.platform, jitter=motion))
+        replay = part.assess(site, realized=actual.platform)
+        assert replay.contributions[0].windows == seen.contributions[0].windows
+        raw = actual.simulate_l0(Flat(), part.plan)
+        np.testing.assert_array_equal(raw.reads.timing.read_ids, [2])
+
+
+def test_incremental_forecast_delayed_reads_and_product_timing():
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    mounted = inst.mount_on(_platform(), mount=IDENTITY)
+    site = GroundPoint(0, 0)
+    mounted = mounted.stare_at(site, pixel_rc=(0, 0))
+    cycle = CollectionCycle(
+        pixel=PixelAddress("chip", 0, 0),
+        reset_end_s=0,
+        collection_stop_s=0.005,
+        reads=tuple(
+            ScheduledRead(read_id=i, read_time_s=t)
+            for i, t in [(7, 0.002), (-2, 0.005), (3, 0.012)]
+        ),
+    )
+    mode = AcquisitionMode(sequence=SPAN, schedule=DetectorSchedule(cycles=(cycle,)))
+    forecast = mounted.predict_acquisition(mode=mode, interval=replace(SPAN, stop_s=0.005))
+    timing = forecast.plan.resolve()
+    np.testing.assert_array_equal(
+        timing.windows.bounds_s[:, 0], [[0, 0.002], [0, 0.005], [0, 0.005]]
+    )
+    report = forecast.assess(site, through_s=0.005)
+    assert [r.windows for r in report.contributions] == [
+        ((0, 0.002, 1.0),),
+        ((0.002, 0.005, 1.0),),
+        (),
+    ]
+    assert report.contributions[-1].pending and not report.measurements[-1].cycle_closed
+    assert forecast.assess(site).measurements[-1].components[0].status == Status.NO_OPENING
+    _, _, product = run(inst, forecast.plan, forecast.pose)
+    assert [m.cycle for m in report.measurements] == [m.cycle for m in product.measurements]
+
+
+def toulouse():
+    height, speed = 506645.02436864217, 7122.363330501047
+    site = GroundPoint(43.61793268168382, 1.3637164590379764)
+    lat, lon = np.radians(np.array([site.lat_deg, site.lon_deg], dtype=np.float64))
+    origin = to_geocentric(lat, lon, np.float64(height))
+    east = np.array([-np.sin(lon), np.cos(lon), 0], dtype=np.float64)
+    north = np.array(
+        [-np.sin(lat) * np.cos(lon), -np.sin(lat) * np.sin(lon), np.cos(lat)], dtype=np.float64
+    )
+    attitude = np.column_stack((north, east, -np.cross(east, north)))
+
+    def trajectory(t):
+        v = np.tile(speed * east, (len(t), 1))
+        return CartesianStates(SPAN.epoch, "ITRF", t, origin + t[:, None] * v, v)
+
+    platform = Platform(
+        trajectory,
+        frame="ITRF",
+        validity=TimeInterval(SPAN.epoch, -1, 1),
+        attitude=lambda t: np.tile(attitude, (len(t), 1, 1)),
+    )
+    grid = RasterGrid(
+        f"+proj=ortho +lat_0={site.lat_deg} +lon_0={site.lon_deg} +datum=WGS84 +units=m +type=crs",
+        (0, 50, -50, -100, 0, 50),
+        (2, 1),
+    )
+    swath = Swath(grid, FootprintDiscretization(2e-5, 25 / speed / 4, 0.1), 0.98)
+    mosaic = FilterMosaic(
+        [[OpticalFilter(1.0, band_id=str(i))] for i in range(8)], pixels_per_block_rc=(1, 2)
+    )
+    options = setup((8, 2))
+    options["entrance"] = EntranceOptics(height * 1e-5 / 50, 0.01, STOP)
+    instrument = MosaicImager(**options, mosaic=mosaic, swath=swath, optical_psf=PSF)
+
+    def pixels(k):
+        return [(r, c) for r in (7 - k, 8 - k) if 0 <= r < 8 for c in (0, 1)]
+
+    seq = TimeInterval(SPAN.epoch, -212.5 / speed, 237.5 / speed)
+    mode = AcquisitionMode(sequence=seq, along_track_gsd_m=50, along_track_gap_m=25, pixels=pixels)
+    return instrument.mount_on(platform, mount=IDENTITY), mode, site
+
+
+def test_toulouse_cumulative_common_area():
+    mounted, mode, _ = toulouse()
+    acquisition = mounted.predict_acquisition(mode=mode, interval=mode.sequence)
+    t = acquisition.plan.resolve()
+    assert len(t.read_ids) == 32
+    for count, expected in [(26, (0, 0)), (30, (100, 25)), (32, (100, 100))]:
+        report = acquisition.assess(
+            ((1, 0), (0, 0)), through_s=t.accumulation_bounds_s[count - 1, 1]
+        )
+        assert sum(not r.pending for r in report.contributions) == count
+        assert (
+            tuple(
+                round(m.common_coverage * 100, 2)
+                for m in report.measurements
+                if m.common_coverage is not None
+            )
+            == expected
+        )
+    assert all(m.complete and m.cycle_closed for m in report.measurements)
+    with pytest.raises(ValueError):
+        acquisition.assess(((2, 0),))
+
+
+def certified(platform, *, settling=0.0, transition=None, exhaustive=True):
+    # Synthetic derivative evidence to exercise the verifier independently of a flight model.
+    rates = (0.0, 0.0, 0.000073)
+
+    def profile(law, interval):
+        return MotionProfile(lambda t: (rates, (0.0, 0.0, 0.0)), exhaustive=exhaustive)
+
+    agility = PlatformAgility(
+        (-4.0,) * 3, (4.0,) * 3, (1.0,) * 3, (1.0,) * 3, settling, profile, transition
+    )
+    t = platform.validity.start_s
+    rotation = frame_rotations(
+        np.array([t], dtype=np.float64),
+        validity=platform.validity,
+        from_frame="ITRF",
+        to_frame="GCRS",
+    )[0]
+    initial = PlatformState(
+        platform.validity.epoch, t, rotation @ platform.optical_pose(IDENTITY).at(t)[1], rates, True
+    )
+    return replace(platform, agility=agility), initial
+
+
+def test_finite_search_bounds_and_incomplete_extrema():
+    site = GroundPoint(0, 0)
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    platform, initial = certified(_platform())
+    mounted = inst.mount_on(platform, mount=IDENTITY)
+    mode = AcquisitionMode(
+        sequence=replace(SPAN, stop_s=0.004),
+        period_s=0.004,
+        exposure_s=0.004,
+        shutter=ShutterSchedule(bounds_s=np.array([[0, 0.004]], dtype=np.float64)),
+    )
+
+    def search(platform, starts, **options):
+        return find_observations(
+            replace(mounted, platform=platform),
+            MeasurementRequest(site, options.pop("rules", SelectionRules())),
+            mode=mode,
+            interval=SPAN,
+            initial_platform_state=initial,
+            starts_s=starts,
+            **options,
+        )
+
+    allow = Adjustments(start=SPAN)
+    result = search(platform, (0.008, 0.0), allow=allow)
+    assert result.departures_s == (0.0, 0.008)
+    assert result.solutions[0].report.contributions[0].windows == ((0.008, 0.012, 1.0),)
+    assert len(result.unverified) == 1
+    assert (
+        len(search(certified(_platform(), exhaustive=False)[0], (0.008,), allow=allow).unverified)
+        == 1
+    )
+    assert search(
+        platform, (0.008,), allow=allow, rules=SelectionRules(required=frozenset({"b"}))
+    ).rejected
+    assert search(
+        platform, (0.008,), allow=Adjustments(start=SPAN, platform_pointing=(Nadir(),))
+    ).unverified
+    with pytest.raises(ValueError):
+        search(platform, (0.008,))
+    with pytest.raises(ValueError):
+        search(platform, (0.0, 0.0), allow=allow)
+
+
+def test_orbit_duplicate_site_and_unverified_speed():
+    mounted, mode, site = toulouse()
+    platform, initial = certified(mounted.platform)
+    mounted = replace(mounted, platform=platform)
+
+    def speeds(scan, slowdown):
+        return SpeedProfile(lambda t: (0.0, 0.0, 0.0), (0.0,), exhaustive=True)
+
+    planner = OrbitPlanner(
+        mounted=mounted,
+        initial_platform_state=initial,
+        stop_s=0.5,
+        commands=(ScanCommand(mode), ScanCommand(mode)),
+        speeds=speeds,
+    )
+    requests = {
+        "a": SiteRequest(
+            site,
+            6378140 / (6378140 + 506645),
+            80,
+            tolerance_m_s=1,
+            rules=SelectionRules(required=frozenset(map(str, range(8)))),
+        ),
+        "b": SiteRequest(site, 4, 80, tolerance_m_s=1),
+    }
+    plan = planner.plan_orbit(requests=requests)
+    a, b = plan.reports.values()
+    assert plan.status == "passed" and len(plan.scans) == 1 and a.satisfied
+    assert a.scan is plan.scans[0] and a.read_ids
+    ids = a.scan.plan.resolve().read_ids
+    assert a.read_ids == tuple(i for i in ids if i in a.read_ids)
+    assert a.along_error_m == pytest.approx(0, abs=1e-6)
+    assert a.across_error_m == pytest.approx(0, abs=1e-6)
+    assert not b.satisfied and not b.read_ids
+    assert plan.phases[0][0].start_s == initial.time_s and plan.phases[-1][0].stop_s == 0.5
+    incomplete = replace(planner, commands=(ScanCommand(mode),), speeds=None).plan_orbit(
+        requests=requests
+    )
+    assert not incomplete.scans and "unverified" in str(incomplete.reports["a"].reason)
+
+
+def test_slew_settling_and_interior_violation():
+    def trajectory(t):
+        p = np.tile(np.array([6878137.0, 0.0, 0.0], dtype=np.float64), (len(t), 1))
+        v = np.zeros_like(p)
+        v[:, 2] = 500
+        p += v * (t - 21.5)[:, None]
+        return CartesianStates(SPAN.epoch, "ITRF", t, p, v)
+
+    span = TimeInterval(SPAN.epoch, 21.5, 26.0)
+    platform = Platform(trajectory, frame="ITRF", validity=span, pointing=Nadir())
+
+    def transition(initial, law, first):
+        return Slew(initial.time_s + 2.5, lambda t: law.optical_pose(IDENTITY).evaluate(t)[1])
+
+    law, initial = certified(platform, settling=1.0, transition=transition)
+    insufficient = check_platform(law, initial, replace(span, start_s=24.5))
+    assert insufficient.status == "failed" and "settling" in str(insufficient.reason)
+    assert check_platform(law, initial, replace(span, start_s=25.0)).status == "passed"
+
+    def partial(law, interval):
+        mid = (interval.start_s + interval.stop_s) / 2
+        return MotionProfile(lambda t: ((2.0 if t == mid else 0.0, 0.0, 0.0), (0.0,) * 3), (mid,))
+
+    assert law.agility is not None
+    failed = check_platform(
+        replace(law, agility=replace(law.agility, profile=partial)),
+        initial,
+        replace(span, start_s=25.0),
+    )
+    assert failed.status == "failed" and "rate X" in str(failed.reason)
+
+
+def test_missing_terrain_differs_from_an_empty_band():
+    axis = np.array([0.1, 0.2], dtype=np.float64)
+    terrain = TerrainSurface(
+        ElevationGrid(axis, axis, np.zeros((2, 2), dtype=np.float64), height_ceiling_m=20.0)
+    )
+    inst = MosaicImager(**setup((2, 1)), mosaic=MOSAIC, swath=SWATH, optical_psf=PSF)
+    mounted = inst.mount_on(_platform(), mount=IDENTITY)
+    mode = AcquisitionMode(sequence=SPAN, period_s=0.01, exposure_s=0.01)
+    scan = mounted.predict_acquisition(mode=mode, interval=SPAN)
+    missing = scan.assess(((0, 0),), dem=terrain).measurements[0]
+    assert missing.common_coverage is None and not missing.coverage_ok
+    assert all(
+        c.status == Status.INVALID_GEOMETRY and c.coverage is None for c in missing.components
+    )
+    known = scan.assess(((0, 0),), through_s=0.0).measurements[0]
+    assert known.common_coverage == 0.0 and not known.cycle_closed
+    with pytest.raises(ValueError, match="height"):
+        mounted.stare_at(GroundPoint(0, 0), pixel_rc=(0, 0), dem=terrain)
+
+
+def test_motion_bounds_and_sequence_with_distinct_sites():
+    platform, initial = certified(_platform())
+
+    def bounded(law, interval):
+        return MotionProfile(
+            lambda t: (initial.rate_rad_s, (0.0,) * 3),
+            bounds=MotionBounds((-4.0,) * 3, (4.0,) * 3, (1.0,) * 3, (1.0,) * 3),
+        )
+
+    assert platform.agility is not None
+    platform = replace(platform, agility=replace(platform.agility, profile=bounded))
+    assert check_platform(platform, initial, SPAN).status == "passed"
+    mosaic = FilterMosaic([[A]], pixels_per_block_rc=(1, 1))
+    inst = MosaicImager(**setup(), mosaic=mosaic, swath=SWATH, optical_psf=PSF)
+
+    def command(t, y):
+        grid = RasterGrid("EPSG:3857", (4, 0, -2, 0, 4, y - 2), (1, 1))
+        sequence = TimeInterval(SPAN.epoch, t, t + 0.002)
+        return ScanCommand(
+            AcquisitionMode(sequence=sequence, period_s=0.002, exposure_s=0.002), grid=grid
+        )
+
+    one, two = command(0.003, -3.0), command(0.015, 3.0)
+    planner = OrbitPlanner(
+        mounted=inst.mount_on(platform, mount=IDENTITY),
+        initial_platform_state=initial,
+        stop_s=SPAN.stop_s,
+        commands=(two, one),
+        speeds=lambda scan, slow: SpeedProfile(lambda t: (0.0,) * 3, error_bound_m_s=50),
+    )
+    requests = {
+        str(y): SiteRequest(GroundPoint(float(np.degrees(y / 6378137.0)), 0), 1, tolerance_m_s=50)
+        for y in (-3, 3)
+    }
+    result = planner.plan_orbit(requests=requests)
+    assert result.explored == (one, two)
+    assert len(result.scans) == 2
+    assert all(r.satisfied for r in result.reports.values())
+    assert result.scans[1].platform_check.phases[0][0].start_s == 0.005
+
+
+def _forecast_instruments():
+    yield FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    yield MosaicImager(**setup((2, 1)), mosaic=MOSAIC, optical_psf=PSF, pattern_rc=(2, 1))
+    yield MosaicImager(**setup((2, 1)), mosaic=MOSAIC, optical_psf=PSF, swath=SWATH)
+    yield _slit()
+    yield LinearVariableFilterImager(
+        **setup(),
+        swath=SWATH,
+        filter=LinearVariableFilter(
+            reference_transmission=STOP, axis="y", gradient_nm_per_m=1000.0
+        ),
+        optical_psf=PSF,
+    )
+    yield FabryPerotImager(
+        **setup(), swath=SWATH, filter=FabryPerotFilter(4e-6, 1.25, 0.25, STOP), optical_psf=PSF
+    )
+    yield InterferometricImager(**setup((1, 2)), opd_m=80e-9, plus_port=port(), minus_port=port(1))
+    band = PSIBand(band_id="chip", opd_m=80e-9, port=port(), pupil_fraction=1.0, transmission=STOP)
+    yield PartiallySampledInterferometer(**setup(), swath=SWATH, bands=(band,))
+    yield from _spectrometers()
+
+
+def _campaign(inst):
+    platform, initial = certified(_platform())
+    mounted = inst.mount_on(platform, mount=IDENTITY)
+    mode = AcquisitionMode(
+        sequence=TimeInterval(SPAN.epoch, 0.002, 0.018), period_s=0.008, exposure_s=0.008
+    )
+    return OrbitPlanner(
+        mounted=mounted,
+        initial_platform_state=initial,
+        stop_s=SPAN.stop_s,
+        commands=(ScanCommand(mode),),
+    )
+
+
+def _search(planner, request):
+    return find_observations(
+        planner.mounted,
+        request,
+        mode=planner.commands[0].mode,
+        interval=SPAN,
+        initial_platform_state=planner.initial_platform_state,
+    )
+
+
+@pytest.mark.parametrize(
+    "inst", tuple(_forecast_instruments()), ids=lambda inst: type(inst).__name__
+)
+def test_native_objectives_and_product_parity(inst):
+    planner = _campaign(inst)
+    mode = planner.commands[0].mode
+    scan = planner.mounted.predict_acquisition(mode=mode, interval=mode.sequence)
+    point = GroundPoint(0, 0)
+    visible = scan.visibility(point)
+    assert visible.read_ids
+    if isinstance(inst, SpatialHeterodyneSpectrometer):
+        assert visible.read_ids == tuple(range(6))
+    grid = RasterGrid("EPSG:3857", (2, 0, -1, 0, -2, 1), (1, 1))
+    cells = ((0, 0),)
+    area = scan.coverage(grid=grid, cells=cells, sampling=SWATH.sampling)
+    assert area.fractions[0][1] == pytest.approx(1.0)
+    requests = {
+        "visible": VisibilityRequest(point),
+        "area": CoverageRequest(grid, cells, SWATH.sampling, 0.99),
+    }
+    plan = planner.plan_orbit(requests=requests)
+    for key, request in requests.items():
+        (solution,) = _search(planner, request).solutions
+        assert plan.reports[key].satisfied
+        assert plan.reports[key].read_ids == solution.read_ids
+    assert scan.assess(point).measurements
+    predicted = scan.assess()
+    _, _, product = run(inst, scan.plan, scan.pose)
+    assert predicted.measurements
+    for expected, actual in zip(predicted.measurements, product.measurements, strict=True):
+        assert (expected.element, expected.cycle, expected.complete, expected.cycle_closed) == (
+            actual.element,
+            actual.cycle,
+            actual.complete,
+            actual.cycle_closed,
+        )
+        assert expected.common_coverage == actual.common_coverage
+        for planned, formed in zip(expected.components, actual.components, strict=True):
+            assert (planned.label, planned.status, planned.coverage, planned.wavenumber_m_inv) == (
+                formed.label,
+                formed.status,
+                formed.coverage,
+                formed.wavenumber_m_inv,
+            )
+
+
+def test_visible_without_second_required_state():
+    law = SteppedOPD(validity=SPAN, switch_times_s=(0.01,), paths_m=(0.0, 1.25e-7))
+    inst = InterferometricImager(**setup(), opd_m=law, plus_port=port())
+    planner = _campaign(inst)
+    site = GroundPoint(0, 0)
+    measure = MeasurementRequest(site)
+    assert _search(planner, measure).solutions[0].read_ids == (0, 1)
+    mode = replace(planner.commands[0].mode, pixels=lambda k: () if k else ((0, 0),))
+    planner = replace(planner, commands=(ScanCommand(mode),))
+    see = VisibilityRequest(site)
+    assert _search(planner, see).solutions[0].read_ids == (0,)
+    (failure,) = _search(planner, measure).rejected
+    assert isinstance(failure.report, Assessment)
+    assert failure.report.measurements[0].components[1].status == Status.NO_CONTRIBUTION
+    plan = planner.plan_orbit(requests={"see": see, "measure": measure})
+    assert plan.reports["see"].satisfied and not plan.reports["measure"].satisfied
+    assert "NO_CONTRIBUTION" in str(plan.reports["measure"].reason)
+
+
+def test_multi_detector_addressing_and_onboard_availability():
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    p = inst.fpa.placement()
+    other = replace(p, detector=replace(p.detector, detector_id="second"), origin_xy_m=(2e-5, 0.0))
+    inst = replace(inst, fpa=FocalPlaneArray((p, other)), sums=((0, 2),))
+    planner = _campaign(inst)
+    mode = planner.commands[0].mode
+    scan = planner.mounted.predict_acquisition(mode=mode, interval=mode.sequence)
+    assert scan.visibility(GroundPoint(0, 0)).read_ids == (0, 2)
+    assert not scan.assess(through_s=0.01).measurements[0].complete
+    report = scan.assess()
+    assert [m.element for m in report.measurements] == [(0, 0, 0), (1, 0, 0), (1, 0, 0)]
+    assert report.measurements[0].components[0].read_ids == (0, 2)
+    _, _, product = run(inst, scan.plan, scan.pose)
+    assert [m.element for m in product.measurements] == [m.element for m in report.measurements]
+
+
+def test_native_scene_and_ground_trigger_outside_filter_models():
+    inst = InterferometricImager(**setup(), opd_m=80e-9, plus_port=port())
+    planner = _campaign(inst)
+    sequence = planner.commands[0].mode.sequence
+    mode = AcquisitionMode(
+        sequence=sequence, reference_ray=(0.0, 0.0, 1.0), along_track_gsd_m=3.0, exposure_s=0.004
+    )
+    planner = replace(planner, commands=(ScanCommand(mode),))
+    coverage = CoverageRequest(SWATH.grid, ((0, 0),), SWATH.sampling, 0.9)
+    request = SiteRequest(GroundPoint(0, 0), coverage=coverage)
+    (solution,) = _search(planner, request).solutions
+    assert solution.scene is not None
+    plan = planner.plan_orbit(requests={"native": request})
+    assert plan.reports["native"].read_ids == solution.read_ids
+    assert len(solution.read_ids) == 3
+    with pytest.raises(ValueError, match="ground step"):
+        planner.mounted.predict_acquisition(
+            mode=replace(mode, along_track_gsd_m=None), interval=sequence
+        )
+
+
+def test_rank_failure_and_disconnected_angular_windows():
+    ft, _ = _spectrometers()
+    planner = _campaign(replace(ft, sweep=replace(ft.sweep, paths_m=(0.0, 0.0))))
+    point = GroundPoint(0, 0)
+    (visible,) = _search(planner, VisibilityRequest(point)).solutions
+    assert visible.read_ids == (0, 1)
+    (failure,) = _search(planner, MeasurementRequest(point)).rejected
+    assert isinstance(failure.report, Assessment)
+    assert all(
+        c.status == Status.RECONSTRUCTION_FAILED for c in failure.report.measurements[0].components
+    )
+    scan = visible.acquisition
+    fields = ((-3e-5, -2e-5, -1e-5, 1e-5), (2e-5, 3e-5, -1e-5, 1e-5))
+    split = replace(scan, channels=tuple(replace(ch, fields=fields) for ch in scan.channels))
+    assert not split.visibility(point).read_ids
+    assert split.coverage(grid=SWATH.grid, cells=((0, 0),), sampling=SWATH.sampling).fractions == (
+        ((0, 0), 0.0),
+    )
+
+
+def test_cell_subset_is_an_objective_in_both_searches():
+    mosaic = MosaicImager(**setup((2, 1)), mosaic=MOSAIC, optical_psf=PSF, swath=SWATH)
+    planner = _campaign(mosaic)
+    mode = replace(planner.commands[0].mode, pixels=((0, 0),))
+    planner = replace(planner, commands=(ScanCommand(mode),))
+    subset = MeasurementRequest(((0, 0),), SelectionRules(required=frozenset({"a"})))
+    complete = MeasurementRequest(((0, 0),))
+    (solution,) = _search(planner, subset).solutions
+    assert _search(planner, complete).rejected
+    plan = planner.plan_orbit(requests={"a": subset, "both": complete})
+    assert solution.read_ids == plan.reports["a"].read_ids
+    assert not plan.reports["both"].satisfied

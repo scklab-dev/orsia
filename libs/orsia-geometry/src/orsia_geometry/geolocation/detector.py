@@ -184,6 +184,56 @@ def ground_to_detector(
     return DetectorLocations(pixels.reshape((*shape, 2)), status.reshape(shape))
 
 
+def field_visibility(
+    latitude_rad: float,
+    longitude_rad: float,
+    times_s: Float64Vector,
+    *,
+    fields: tuple[tuple[float, float, float, float], ...],
+    pose_model: OpticalPoseModel,
+    surface: TerrainSurface | Literal["ellipsoid"],
+) -> NDArray[np.int8]:
+    """Test a ground point against a union of angular rectangles.
+
+    Args:
+        latitude_rad: WGS84 latitude in radians.
+        longitude_rad: WGS84 longitude in radians.
+        times_s: Borrowed (N,) elapsed SI seconds at the pose epoch.
+        fields: Half-open bounds (x0,x1,y0,y1) in optical x/z and y/z, z > 0.
+        pose_model: Optical origins and axes in ITRF.
+        surface: Target height and intervening terrain, or the zero-height ellipsoid.
+    Returns:
+        New (N,) GeolocationStatus codes. OK means inside a field and visible.
+    Raises:
+        ValueError: Invalid coordinates, times or field bounds.
+    """
+    _require_surface(surface)
+    validate_times(times_s, pose_model.validity)
+    lat = np.array([latitude_rad], dtype=np.float64)
+    lon = np.array([longitude_rad], dtype=np.float64)
+    known, point = _prepare_targets(surface, lat, lon)
+    status = np.full(times_s.size, GeolocationStatus.INDETERMINATE, dtype=np.int8)
+    if not fields:
+        status.fill(GeolocationStatus.OUT_OF_FIELD)
+    if not known.size or not fields or not times_s.size:
+        return status
+    targets = np.broadcast_to(point, (times_s.size, 3))
+    origins, distance, candidate, direction, optical = _directions(pose_model, targets, times_s)
+    x, y, z = optical.T
+    valid = np.zeros(len(candidate), dtype=np.bool_)
+    for a, b, c, d in fields:
+        if not (a < b and c < d and np.isfinite((a, b, c, d)).all()):
+            raise ValueError("require ordered finite field bounds")
+        valid |= (z > 0) & (x >= a * z) & (x < b * z) & (y >= c * z) & (y < d * z)
+    status[candidate[~valid]] = GeolocationStatus.OUT_OF_FIELD
+    indices = candidate[valid]
+    if indices.size:
+        status[indices] = _visibility(
+            surface, origins[indices], direction[valid], distance[indices], targets[indices]
+        )
+    return status
+
+
 def _prepare_targets(
     surface: TerrainSurface | Literal["ellipsoid"],
     lat: NDArray[np.float64],
@@ -206,16 +256,11 @@ def _project_targets(
     targets: NDArray[np.float64],
     times: NDArray[np.float64],
 ) -> tuple[NDArray[np.int8], NDArray[np.float64]]:
-    origins, rotations = _optical_poses(pose_model, times)
-    displacement = targets - origins
-    distance = np.linalg.norm(displacement, axis=-1)
-    candidate = np.flatnonzero(np.isfinite(distance) & (distance > 0))
+    origins, distance, candidate, direction, optical = _directions(pose_model, targets, times)
     status = np.full(times.size, GeolocationStatus.INDETERMINATE, dtype=np.int8)
     pixels = np.full((times.size, 2), np.nan, dtype=np.float64)
     if not candidate.size:
         return status, pixels
-    direction = displacement[candidate] / distance[candidate, None]
-    optical = _unit_vectors(np.einsum("nji,nj->ni", rotations[candidate], direction))
     projected = detector.directions_to_pixels(optical, times[candidate])
     valid = projected.valid
     coordinates = _valid_projection_values(valid, projected.pixels_rc, candidate.size, 2)
@@ -242,3 +287,13 @@ def _valid_projection_values(
     if not np.isfinite(selected).all():
         raise ValueError("valid detector mapping values must be finite")
     return selected
+
+
+def _directions(pose_model, targets, times):
+    origins, rotations = _optical_poses(pose_model, times)
+    displacement = targets - origins
+    distance = np.linalg.norm(displacement, axis=-1)
+    candidate = np.flatnonzero(np.isfinite(distance) & (distance > 0))
+    direction = displacement[candidate] / distance[candidate, None]
+    optical = _unit_vectors(np.einsum("nji,nj->ni", rotations[candidate], direction))
+    return origins, distance, candidate, direction, optical

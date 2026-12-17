@@ -99,7 +99,7 @@ def platform_attitude(
         ValueError: Unsupported position or undefined pointing or track direction.
     """
     llh = _platform_coordinates(states.positions_m)
-    along = _track_velocity(llh, states.velocities_m_s)
+    along = nadir_velocity(llh, states.velocities_m_s)
     if isinstance(law, StareAt):
         target = law.site_itrf_m
     else:
@@ -142,9 +142,14 @@ def _platform_coordinates(positions: FloatDenseMatrix[np.float64]) -> NDArray[np
     return llh
 
 
-def _track_velocity(
+def nadir_velocity(
     llh: NDArray[np.float64], velocity: FloatDenseMatrix[np.float64]
 ) -> NDArray[np.float64]:
+    """Project ITRF `velocity` onto WGS84 at geodetic `llh` (rad, rad, m).
+
+    Returns:
+        Owned float64 (N,3) ITRF nadir velocities in m/s in input order.
+    """
     # The platform and its footpoint share angular rates. Scale the east and
     # north components separately because the two curvature radii differ.
     lat, lon, height = llh.T

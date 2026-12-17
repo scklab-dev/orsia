@@ -33,7 +33,9 @@ class Channel:
 
     Attributes:
         band: Filter or optical channel identifier.
-        field: Bounds (u0,u1,v0,v1) in optical ray slopes, or unknown.
+        field: Envelope (u0,u1,v0,v1) in optical ray slopes, or no support.
+        fields: Individual angular rectangles in the same order of coordinates.
+        time_knots_s: Integration breaks in elapsed SI seconds.
         port: Physical fringe sign, independent of telemetry order.
         opd_m: Signed path at the central ray in metres, if applicable.
         phase_rad: Phase offset in radians for the ordered arms.
@@ -54,6 +56,8 @@ class Channel:
     wavelength_nm: float | None = None
     filter_m: float | None = None
     incidence_rad: float | None = None
+    fields: tuple[tuple[float, float, float, float], ...] = ()
+    time_knots_s: tuple[float, ...] = ()
 
     @property
     def direction(self) -> tuple[float, float, float] | None:

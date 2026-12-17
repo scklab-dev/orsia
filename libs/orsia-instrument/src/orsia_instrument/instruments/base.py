@@ -9,6 +9,7 @@ import numpy as np
 
 from orsia_geometry.terrain import Wgs84Terrain
 
+from ..acquisition.forecast import predict_acquisition
 from ..acquisition.planning import plan_scan
 from ..acquisition.reads import DetectorReads
 from ..camera.model import GenericCamera
@@ -32,11 +33,13 @@ if TYPE_CHECKING:
     from orsia_foundations.pose import PoseTrack
     from orsia_foundations.radiometry import PupilRadiance
     from orsia_foundations.time import TimeInterval
+    from orsia_geometry.geolocation.agility import PlatformState
     from orsia_geometry.geolocation.pose import OpticalMount, Platform
     from orsia_geometry.remap.grids.affine import RasterGrid
     from orsia_geometry.sights import FootprintDiscretization
     from orsia_geometry.terrain import Terrain
 
+    from ..acquisition.forecast import AcquisitionMode, PredictedAcquisition
     from ..acquisition.read_charge import ScalarLaw
     from ..acquisition.scheduling import AcquisitionPlan, ReadSchedule
     from ..camera.components import EntranceOptics, FocalPlaneArray
@@ -200,8 +203,8 @@ class Instrument[T = None](ABC):
     def _cycle(self, start, pixel, channel):
         return start, channel.field or (pixel.row, pixel.col)
 
-    def _rows(self, l1a, indices, scale, optics, basis, area):
-        return [single(l1a, i, scale, l1a.samples[i].channel.band) for i in indices]
+    def _rows(self, axis, indices, scale, optics, basis, area):
+        return [single(axis, i, scale, axis.samples[i].channel.band) for i in indices]
 
     def mount_on(self, platform: Platform, *, mount: OpticalMount) -> MountedInstrument[T]:
         """Attach this instrument to a moving platform.
@@ -332,6 +335,22 @@ class MountedInstrument[T = None](MountedCamera):
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "camera", self.instrument.camera)
+
+    def predict_acquisition(
+        self,
+        *,
+        mode: AcquisitionMode,
+        interval: TimeInterval,
+        initial_platform_state: PlatformState | None = None,
+    ) -> PredictedAcquisition:
+        """Retain complete collections within `interval` of the full nominal `mode`.
+
+        Returns:
+            Replayable command, optical states and check from `initial_platform_state`.
+        Raises:
+            ValueError: Invalid epoch, support, timing or detector addresses.
+        """
+        return predict_acquisition(self, mode, interval, initial_platform_state)
 
     def plan_acquisition(
         self, *, scan_interval: TimeInterval | None = None, along_track_gsd_m: float | None = None

@@ -14,7 +14,7 @@ from orsia_foundations.radiometry import PredictionStatus
 from orsia_foundations.time import validate_utc_epoch
 from orsia_foundations.timebase import OpticalWindows
 
-from ..camera.components import PixelAddress
+from ..camera.components import FocalPlaneArray, PixelAddress
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -205,7 +205,7 @@ class DetectorSchedule:
 
 
 def regular_frames(
-    detector: Detector,
+    detector: Detector | FocalPlaneArray,
     start_s: float,
     stop_s: float,
     exposure_duration_s: float,
@@ -219,7 +219,7 @@ def regular_frames(
     decimal representations of the inputs and round to float only for the schedule.
 
     Args:
-        detector: Physical detector that defines the pixel grid and identity.
+        detector: Detector or FPA. Apply each selection to every placement.
         start_s: End of the first reset, possibly before the epoch.
         stop_s: Latest permitted read time. Omit any incomplete final frame.
         exposure_duration_s: Positive time from reset end to read, before shutter clipping.
@@ -230,7 +230,8 @@ def regular_frames(
 
     Returns:
         Cycles in frame, row, column order, empty if no exposure fits. The read ID is
-        `(frame * rows + row) * columns + column` regardless of the selection.
+        the frame offset plus the row-major pixel offset across placements
+        in FPA order, independent of the selection.
 
     Raises:
         TypeError: A pixel index is not integral.
@@ -258,14 +259,14 @@ def regular_frames(
 
 
 def schedule_frames(
-    detector: Detector,
+    detector: Detector | FocalPlaneArray,
     bounds_s: Iterable[tuple[float, float]],
     pixels: Iterable[tuple[int, int]] | Callable[[int], Iterable[tuple[int, int]]] | None,
 ) -> DetectorSchedule:
     """Expand complete frame bounds into detector cycles.
 
     Args:
-        detector: Physical detector defining the pixel grid and read IDs.
+        detector: Detector or FPA defining the pixel grids and read IDs.
         bounds_s: Reset and read times in elapsed seconds, in frame order.
         pixels: Selection per frame with the same conventions as `regular_frames`.
 
@@ -275,25 +276,35 @@ def schedule_frames(
         TypeError: Nonintegral pixel index.
         ValueError: Invalid selection, cycle timing or read ID.
     """
-    rows, cols = detector.shape_rc
-    if pixels is None:
-        fixed = tuple(
-            PixelAddress(detector.detector_id, row, col)
-            for row in range(rows)
-            for col in range(cols)
-        )
-    elif callable(pixels):
-        fixed = ()
-    else:
-        fixed = _frame_pixels(detector, pixels)
+    detectors = (
+        tuple(p.detector for p in detector.placements)
+        if isinstance(detector, FocalPlaneArray)
+        else (detector,)
+    )
+    stride = sum(d.shape_rc[0] * d.shape_rc[1] for d in detectors)
 
+    def select(request):
+        selected = []
+        offset = 0
+        for d in detectors:
+            rows, cols = d.shape_rc
+            addresses = (
+                _frame_pixels(d, request)
+                if request is not None
+                else (PixelAddress(d.detector_id, r, c) for r in range(rows) for c in range(cols))
+            )
+            selected.extend((pixel, offset + pixel.row * cols + pixel.col) for pixel in addresses)
+            offset += rows * cols
+        return selected
+
+    fixed = [] if callable(pixels) else select(None if pixels is None else tuple(pixels))
     cycles: list[CollectionCycle] = []
     for frame, (reset_s, read_s) in enumerate(bounds_s):
         if reset_s == read_s:
             raise ValueError("exposure duration is too short at this time precision")
-        selected = _frame_pixels(detector, pixels(frame)) if callable(pixels) else fixed
-        for pixel in selected:
-            read_id = (frame * rows + pixel.row) * cols + pixel.col
+        selected = select(tuple(pixels(frame))) if callable(pixels) else fixed
+        for pixel, position in selected:
+            read_id = frame * stride + position
             read = ScheduledRead(read_id=read_id, read_time_s=read_s)
             cycles.append(CollectionCycle(pixel=pixel, reset_end_s=reset_s, reads=(read,)))
     return DetectorSchedule(cycles=tuple(cycles))
@@ -419,6 +430,21 @@ class ReadSchedule:
         """Elapsed time from end of reset to digitization for each read, in seconds."""
         start, stop = self.accumulation_bounds_s.T
         return stop - start
+
+    def increment_windows(self) -> OpticalWindows:
+        """Return optical support since the preceding read of each pixel cycle.
+
+        Keep cumulative `windows` for charge simulation.
+
+        Returns:
+            Bounds in SI seconds and transmissions in full schedule order.
+        """
+        bounds = self.windows.bounds_s.copy()
+        np.maximum(bounds, _increment_starts(self)[:, None, None], out=bounds)
+        transmission = self.windows.transmittance
+        if transmission is not None:
+            transmission = np.where(bounds[:, :, 0] == bounds[:, :, 1], 0.0, transmission)
+        return OpticalWindows(bounds, transmission)
 
     def select(
         self, selection: slice | np.ndarray[tuple[int], np.dtype[np.int64]] | MaskVector

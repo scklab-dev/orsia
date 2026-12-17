@@ -112,15 +112,15 @@ class PartiallySampledInterferometer[T = None](Instrument[T]):
                 )
         raise ValueError("illuminated pixel outside PSI channels")
 
-    def _rows(self, l1a, indices, scale, optics, basis, area):
+    def _rows(self, axis, indices, scale, optics, basis, area):
         rows = []
         for band in self.bands:
             for path in band._targets:
                 matched = [
                     i
                     for i in indices
-                    if l1a.samples[i].channel.band == band.band_id
-                    and l1a.samples[i].channel.opd_m == path
+                    if axis.samples[i].channel.band == band.band_id
+                    and axis.samples[i].channel.opd_m == path
                 ]
-                rows.append(coadd(l1a, matched, scale, area, f"{band.band_id}:{path}"))
+                rows.append(coadd(axis, matched, scale, area, f"{band.band_id}:{path}"))
         return rows

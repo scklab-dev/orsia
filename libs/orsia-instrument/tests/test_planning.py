@@ -7,7 +7,9 @@ import pytest
 
 from orsia_foundations.time import TimeInterval
 from orsia_geometry.earth.ellipsoid import WGS84_SEMIMAJOR_AXIS_M
-from orsia_geometry.geolocation.pose import OpticalPoseModel
+from orsia_geometry.frames import CartesianStates
+from orsia_geometry.geolocation.pose import OpticalMount, OpticalPoseModel, Platform
+from orsia_geometry.geolocation.travel import ground_speeds
 from orsia_instrument import (
     Detector,
     EntranceOptics,
@@ -18,6 +20,7 @@ from orsia_instrument import (
     OpticalFilter,
     SlitOptics,
 )
+from orsia_instrument.acquisition.forecast import AcquisitionMode
 from orsia_instrument.acquisition.planning import plan_scan
 from orsia_instrument.instruments import DetectorCalibration, FixedFilterImager
 
@@ -200,3 +203,42 @@ def test_scan_rejects_incompatible_distances(along, gap):
 def test_scan_requires_resolvable_ground_motion(track, interval, error):
     with pytest.raises(ValueError, match=error):
         plan_scan(CAMERA, pose_track=track, scan_interval=interval)
+
+
+def test_prediction_resumes_the_original_ground_clock():
+    speed = 5000.0
+    track = equatorial_track(speed)
+
+    def trajectory(times):
+        p, _ = track.evaluate(times)
+        velocity = (
+            p[:, [1, 0, 2]]
+            * np.array([-1.0, 1.0, 0.0], dtype=np.float64)
+            * speed
+            / WGS84_SEMIMAJOR_AXIS_M
+        )
+        return CartesianStates(EPOCH, "ITRF", times, p, velocity)
+
+    platform = Platform(
+        trajectory, frame="ITRF", validity=VALIDITY, attitude=lambda t: track.evaluate(t)[1]
+    )
+    mount = OpticalMount(np.zeros(3, dtype=np.float64), np.eye(3, dtype=np.float64))
+    mounted = imager().mount_on(platform, mount=mount)
+    mode = AcquisitionMode(
+        sequence=TimeInterval(EPOCH, 0.0, 0.05), along_track_gsd_m=50, pixels=((0, 0),)
+    )
+    whole = mounted.predict_acquisition(mode=mode, interval=mode.sequence).plan.resolve()
+    resumed = mounted.predict_acquisition(
+        mode=mode, interval=TimeInterval(EPOCH, 0.024, 0.05)
+    ).plan.resolve()
+    np.testing.assert_allclose(whole.accumulation_bounds_s[0], [0, 0.01], rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(resumed.read_ids, [12, 16])
+    np.testing.assert_array_equal(resumed.accumulation_bounds_s, whole.accumulation_bounds_s[3:])
+    # Rotating the body at the orbital angular rate keeps the ray at nadir.
+    ray = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    angular = speed / WGS84_SEMIMAJOR_AXIS_M
+    speeds = ground_speeds(platform, mount, ray, 0.03, (angular, 0.0, 0.0))
+    assert speeds == pytest.approx((speed, speed), abs=1e-8)
+    # A faster rotation compensates 3/4 of the apparent surface motion.
+    speeds = ground_speeds(platform, mount, ray, 0.0, (angular + 0.75 * speed / 500000, 0.0, 0.0))
+    assert speeds == pytest.approx((speed / 4, speed), abs=1e-8)
