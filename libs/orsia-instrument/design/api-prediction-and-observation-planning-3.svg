@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="734" viewBox="0 0 960 734" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Prediction and observation planning: ObservationSearch, ScanCommand, SiteReport, OrbitPlan, OrbitPlanner.</title>
+<rect x="0" y="0" width="960" height="734" rx="12" fill="#f5f8fb" stroke="none"/>
+<g transform="translate(24 24)">
+<rect x="0" y="0" width="448" height="181" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.search</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">ObservationSearch</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">solutions</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">rejected</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">unverified</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">departures_s</text>
+</g>
+<g transform="translate(488 24)">
+<rect x="0" y="0" width="448" height="158" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.orbit</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">ScanCommand</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">mode : AcquisitionMode</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">pointing</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">grid</text>
+</g>
+<g transform="translate(488 198)">
+<rect x="0" y="0" width="448" height="273" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.orbit</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">SiteReport</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">scan</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">scene</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">read_ids</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">reason</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">satisfied : bool</text>
+<text x="16" y="211" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">cost : float</text>
+<text x="16" y="234" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">along_error_m</text>
+<text x="16" y="257" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">across_error_m</text>
+</g>
+<g transform="translate(24 221)">
+<rect x="0" y="0" width="448" height="204" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.orbit</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">OrbitPlan</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">scans</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">reports</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">phases</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">explored</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">status : str</text>
+</g>
+<g transform="translate(24 441)">
+<rect x="0" y="0" width="448" height="269" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.orbit</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">OrbitPlanner</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">mounted : MountedInstrument</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">initial_platform_state : PlatformState</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">stop_s : float</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">commands</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">speeds</text>
+<text x="16" y="211" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">dem</text>
+<path d="M16 227L431 227" stroke="#c2d1dc"/>
+<text x="16" y="253" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">plan_orbit(requests) OrbitPlan</text>
+</g>
+</svg>

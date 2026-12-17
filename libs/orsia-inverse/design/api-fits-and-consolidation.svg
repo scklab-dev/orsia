@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="981" viewBox="0 0 960 981" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Fits and consolidation: fit, FitSolution, FitRejection, SparseFitSolution, blocks, MeasurementBlock, BlockProblem, BlockFitSolution, BlockFitRejection.</title>
+<rect x="0" y="0" width="960" height="981" rx="12" fill="#f5f8fb" stroke="none"/>
+<g transform="translate(24 24)">
+<rect x="0" y="0" width="448" height="200" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">fit</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Module members</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">type ActiveBound</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">type FitConvergence</text>
+<path d="M16 135L431 135" stroke="#c2d1dc"/>
+<text x="16" y="161" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">fit_state(...)</text>
+<text x="16" y="184" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">solve_sparse(...)</text>
+</g>
+<g transform="translate(488 24)">
+<rect x="0" y="0" width="448" height="319" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">fit</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">FitSolution</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">state : Float64Vector</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">reason : FitConvergence</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">evaluations : int</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">residual : Float64Vector</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">cost : float</text>
+<text x="16" y="211" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">data_rank : int</text>
+<text x="16" y="234" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">augmented_rank : int</text>
+<text x="16" y="257" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">active_bounds</text>
+<text x="16" y="280" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">gauss_newton_covariance</text>
+<text x="16" y="303" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">observation_gain</text>
+</g>
+<g transform="translate(24 240)">
+<rect x="0" y="0" width="448" height="135" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">fit</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">FitRejection</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">reason</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">evaluations : int</text>
+</g>
+<g transform="translate(488 359)">
+<rect x="0" y="0" width="448" height="204" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">fit</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">SparseFitSolution</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">state : Float64Vector</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">reason : FitConvergence</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">evaluations : int</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">cost : float</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">active_bounds</text>
+</g>
+<g transform="translate(24 391)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">blocks</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">fit_blocks(...)</text>
+</g>
+<g transform="translate(24 519)">
+<rect x="0" y="0" width="448" height="204" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">blocks</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">MeasurementBlock</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">block_id : str</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">observations : FloatVector</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">covariance : Covariance</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">state_columns</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">predict : Predict</text>
+</g>
+<g transform="translate(488 579)">
+<rect x="0" y="0" width="448" height="204" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">blocks</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">BlockProblem</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">blocks</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">parameters</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">initial_state : FloatVector</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">shared_columns</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">priors</text>
+</g>
+<g transform="translate(24 739)">
+<rect x="0" y="0" width="448" height="204" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">blocks</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">BlockFitSolution</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">stop_reason : FitConvergence</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">evaluations : int</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">state : Float64Vector</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">cost : float</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">active_bounds</text>
+</g>
+<g transform="translate(488 799)">
+<rect x="0" y="0" width="448" height="158" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">blocks</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">BlockFitRejection</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">stop_reason</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">evaluations : int</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">failed_block_id</text>
+</g>
+</svg>

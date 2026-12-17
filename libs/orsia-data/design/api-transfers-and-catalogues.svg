@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="951" viewBox="0 0 960 951" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Transfers and catalogues: acquisition.transfer, JsonSession, acquisition.stac.catalog, LocatedItem, acquisition.stac.assets, ResolvedAsset, StacClient, BoundedStacIO.</title>
+<rect x="0" y="0" width="960" height="951" rx="12" fill="#f5f8fb" stroke="none"/>
+<g transform="translate(24 24)">
+<rect x="0" y="0" width="448" height="181" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.transfer</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_file(...) Path</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_bearer_file(...) Path</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">file_sha256(path) str</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">retrieve_file(...) Path</text>
+</g>
+<g transform="translate(488 24)">
+<rect x="0" y="0" width="448" height="269" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.http</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">JsonSession</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">timeout_s</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">max_bytes</text>
+<path d="M16 135L431 135" stroke="#c2d1dc"/>
+<text x="16" y="161" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__init__(...)</text>
+<text x="16" y="184" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">request(...)</text>
+<text x="16" y="207" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">close()</text>
+<text x="16" y="230" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__enter__()</text>
+<text x="16" y="253" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__exit__(...)</text>
+</g>
+<g transform="translate(24 221)">
+<rect x="0" y="0" width="448" height="181" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.stac.catalog</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">read_document(path, max_bytes)</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">read_item(path, max_bytes)</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">validate_item(document) Item</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">validate_document(document)</text>
+</g>
+<g transform="translate(488 309)">
+<rect x="0" y="0" width="448" height="135" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.stac.catalog</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">LocatedItem</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">item : Item</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">document_url</text>
+</g>
+<g transform="translate(24 418)">
+<rect x="0" y="0" width="448" height="158" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.stac.assets</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">select_assets(...)</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">asset_href(...) str</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">resolve_asset(...) ResolvedAsset</text>
+</g>
+<g transform="translate(488 460)">
+<rect x="0" y="0" width="448" height="204" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.stac.assets</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">ResolvedAsset</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">collection</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">item_id : str</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">key : str</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">alternate</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">href : str</text>
+</g>
+<g transform="translate(24 592)">
+<rect x="0" y="0" width="448" height="315" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.stac.client</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">StacClient</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">url</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__init__(url, session)</text>
+<text x="16" y="161" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">landing_page()</text>
+<text x="16" y="184" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">search(parameters, method)</text>
+<text x="16" y="207" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">pages(...)</text>
+<text x="16" y="230" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">items(...)</text>
+<text x="16" y="253" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">close()</text>
+<text x="16" y="276" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__enter__()</text>
+<text x="16" y="299" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__exit__(...)</text>
+</g>
+<g transform="translate(488 680)">
+<rect x="0" y="0" width="448" height="247" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.stac.transport</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">BoundedStacIO</text>
+<text x="16" y="74" font-size="15" font-weight="600" fill="#455f73" text-anchor="start">Extends StacApiIO</text>
+<path d="M16 94L431 94" stroke="#c2d1dc"/>
+<text x="16" y="120" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">response_url</text>
+<text x="16" y="143" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">page</text>
+<path d="M16 159L431 159" stroke="#c2d1dc"/>
+<text x="16" y="185" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__init__(transport, check_open)</text>
+<text x="16" y="208" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">read_json(...)</text>
+<text x="16" y="231" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">request(...) str</text>
+</g>
+</svg>

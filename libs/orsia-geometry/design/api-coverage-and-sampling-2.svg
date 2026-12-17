@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1005" viewBox="0 0 960 1005" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Coverage and sampling: sampling, SamplingStatus, TargetToSourceMap, InterpolationMethod, Interpolator, LinearInterpolator, CoverageInterpolator, Bilinear, Nearest, AreaOverlap.</title>
+<rect x="0" y="0" width="960" height="1005" rx="12" fill="#f5f8fb" stroke="none"/>
+<g transform="translate(24 24)">
+<rect x="0" y="0" width="448" height="181" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">positions_between_grids(...)</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">resample(interpolator)</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">point_coefficients(...)</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">row_bounds(target_rows, size)</text>
+</g>
+<g transform="translate(488 24)">
+<rect x="0" y="0" width="448" height="273" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">ENUMERATION</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">SamplingStatus</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">OK</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">OUTSIDE_DOMAIN</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">SOURCE_GAP</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">MASKED_SOURCE</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">AMBIGUOUS</text>
+<text x="16" y="211" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">PARTIAL</text>
+<text x="16" y="234" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">NO_CONTRIBUTION</text>
+<text x="16" y="257" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">INVALID_TARGET</text>
+</g>
+<g transform="translate(24 221)">
+<rect x="0" y="0" width="448" height="181" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">TargetToSourceMap</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">positions_rc : FloatCube</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">status : UInt8RC</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">source_shape</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">target_shape</text>
+</g>
+<g transform="translate(488 313)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">InterpolationMethod</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">prepare(...) Interpolator</text>
+</g>
+<g transform="translate(24 418)">
+<rect x="0" y="0" width="448" height="177" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">Interpolator</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">source_shape</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">target_shape</text>
+<path d="M16 135L431 135" stroke="#c2d1dc"/>
+<text x="16" y="161" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">evaluate(target_rows)</text>
+</g>
+<g transform="translate(488 441)">
+<rect x="0" y="0" width="448" height="136" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">LinearInterpolator</text>
+<text x="16" y="74" font-size="15" font-weight="600" fill="#455f73" text-anchor="start">Extends Interpolator</text>
+<path d="M16 94L431 94" stroke="#c2d1dc"/>
+<text x="16" y="120" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">coefficients(target_rows) csr_array</text>
+</g>
+<g transform="translate(488 593)">
+<rect x="0" y="0" width="448" height="136" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">CoverageInterpolator</text>
+<text x="16" y="74" font-size="15" font-weight="600" fill="#455f73" text-anchor="start">Extends Interpolator</text>
+<path d="M16 94L431 94" stroke="#c2d1dc"/>
+<text x="16" y="120" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">coverage(target_rows) AreaCoverage</text>
+</g>
+<g transform="translate(24 611)">
+<rect x="0" y="0" width="448" height="154" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">Bilinear</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">mapping : TargetToSourceMap</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">prepare(...) LinearInterpolator</text>
+</g>
+<g transform="translate(488 745)">
+<rect x="0" y="0" width="448" height="154" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">Nearest</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">mapping : TargetToSourceMap</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">prepare(...) LinearInterpolator</text>
+</g>
+<g transform="translate(24 781)">
+<rect x="0" y="0" width="448" height="200" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sampling</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">AreaOverlap</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">source</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">area_crs : str</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">target_cells</text>
+<path d="M16 158L431 158" stroke="#c2d1dc"/>
+<text x="16" y="184" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">prepare(...)</text>
+</g>
+</svg>

@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="633" viewBox="0 0 960 633" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Reference tables: references, SpectralLineTable, PartitionFunctionTable, LineSpectroscopy, WaterContinuumReference.</title>
+<rect x="0" y="0" width="960" height="633" rx="12" fill="#f5f8fb" stroke="none"/>
+<g transform="translate(24 24)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">references</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">validate_line_selection(...)</text>
+</g>
+<g transform="translate(488 24)">
+<rect x="0" y="0" width="448" height="319" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">references</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">SpectralLineTable</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">molecule_id : int</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">isotopologue_id : int</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">coverage_cm1</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">centre_cm1 : NDArray</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">strength_ref_cm_per_molecule : NDArray</text>
+<text x="16" y="211" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">lower_energy_cm1 : NDArray</text>
+<text x="16" y="234" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">air_hwhm_ref_cm1 : NDArray</text>
+<text x="16" y="257" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">self_hwhm_ref_cm1 : NDArray</text>
+<text x="16" y="280" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">temperature_exponent : NDArray</text>
+<text x="16" y="303" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">pressure_shift_ref_cm1 : NDArray</text>
+</g>
+<g transform="translate(24 152)">
+<rect x="0" y="0" width="448" height="181" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">references</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">PartitionFunctionTable</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">molecule_id : int</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">isotopologue_id : int</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">temperatures_k : NDArray</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">partition_sums : NDArray</text>
+</g>
+<g transform="translate(24 349)">
+<rect x="0" y="0" width="448" height="204" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">references</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">LineSpectroscopy</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">species : GasSpecies</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">databases</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">partition_table</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">molecular_mass_kg : float</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">intensity_convention</text>
+</g>
+<g transform="translate(488 359)">
+<rect x="0" y="0" width="448" height="250" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">references</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">WaterContinuumReference</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">wavenumbers_cm1 : NDArray</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">self_absco_ref : NDArray</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">foreign_absco_ref : NDArray</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">self_temperature_exponent : NDArray</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">reference_pressure_pa : float</text>
+<text x="16" y="211" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">reference_temperature_k : float</text>
+<text x="16" y="234" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">temperature_range_k</text>
+</g>
+</svg>

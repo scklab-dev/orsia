@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="942" viewBox="0 0 960 942" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Quantities and selection errors: MissingCapability, AmbiguousSelection, InconsistentProduct, ForecastGrid, SurfaceQuantity, ColumnProperty, SurfaceSample, ColumnOpticsGrid, FixedPressureSource, FixedCompositionSource, FixedSurfaceSource.</title>
+<rect x="0" y="0" width="960" height="942" rx="12" fill="#f5f8fb" stroke="none"/>
+<g transform="translate(24 24)">
+<rect x="0" y="0" width="448" height="95" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">EXCEPTION</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">errors</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">MissingCapability</text>
+<text x="16" y="74" font-size="15" font-weight="600" fill="#455f73" text-anchor="start">Extends ValueError</text>
+</g>
+<g transform="translate(488 24)">
+<rect x="0" y="0" width="448" height="95" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">EXCEPTION</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">errors</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">AmbiguousSelection</text>
+<text x="16" y="74" font-size="15" font-weight="600" fill="#455f73" text-anchor="start">Extends ValueError</text>
+</g>
+<g transform="translate(24 135)">
+<rect x="0" y="0" width="448" height="95" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">EXCEPTION</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">errors</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">InconsistentProduct</text>
+<text x="16" y="74" font-size="15" font-weight="600" fill="#455f73" text-anchor="start">Extends ValueError</text>
+</g>
+<g transform="translate(488 135)">
+<rect x="0" y="0" width="448" height="135" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">ForecastGrid</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">latitude_deg : Float64Vector</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">longitude_deg : Float64Vector</text>
+</g>
+<g transform="translate(24 246)">
+<rect x="0" y="0" width="448" height="135" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">ENUMERATION</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">SurfaceQuantity</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">PRESSURE</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">GEOPOTENTIAL</text>
+</g>
+<g transform="translate(488 286)">
+<rect x="0" y="0" width="448" height="158" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">ENUMERATION</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">ColumnProperty</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">OPTICAL_DEPTH</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">SINGLE_SCATTERING_ALBEDO</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">ASYMMETRY_FACTOR</text>
+</g>
+<g transform="translate(24 397)">
+<rect x="0" y="0" width="448" height="181" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">SurfaceSample</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">valid_time : datetime</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">location : GeographicPoint</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">quantity : SurfaceQuantity</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">value</text>
+</g>
+<g transform="translate(488 460)">
+<rect x="0" y="0" width="448" height="227" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">ColumnOpticsGrid</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">quantity : ColumnProperty</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">wavelength_nm : float</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">valid_time : datetime</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">grid : ForecastGrid</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">values : FloatDenseMatrix</text>
+<text x="16" y="211" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">valid : MaskRC</text>
+</g>
+<g transform="translate(24 594)">
+<rect x="0" y="0" width="448" height="154" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">FixedPressureSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">sample : PressureProfile</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">pressure_profile(...) PressureProfile</text>
+</g>
+<g transform="translate(488 703)">
+<rect x="0" y="0" width="448" height="154" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">FixedCompositionSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">sample : PressureGasProfile</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">composition_profile(...)</text>
+</g>
+<g transform="translate(24 764)">
+<rect x="0" y="0" width="448" height="154" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">FixedSurfaceSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">sample : SurfaceSample</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">surface_field(...) SurfaceSample</text>
+</g>
+</svg>

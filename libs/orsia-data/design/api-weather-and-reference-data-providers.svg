@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="787" viewBox="0 0 960 787" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Weather and reference data providers: acquisition.atmosphere.era5, acquisition.atmosphere.cams, acquisition.atmosphere.gfs, acquisition.atmosphere.ifs, acquisition.atmosphere.mipas, SpaceTrackClient, acquisition.solar, acquisition.spectroscopy.hitran, acquisition.spectroscopy.mt_ckd, acquisition.terrain.</title>
+<rect x="0" y="0" width="960" height="787" rx="12" fill="#f5f8fb" stroke="none"/>
+<g transform="translate(24 24)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.atmosphere.era5</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_era5(...) Path</text>
+</g>
+<g transform="translate(488 24)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.atmosphere.cams</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_cams(...) Path</text>
+</g>
+<g transform="translate(24 152)">
+<rect x="0" y="0" width="448" height="135" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.atmosphere.gfs</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">gfs_valid_time(cycle, lead_hours)</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_gfs(...) Path</text>
+</g>
+<g transform="translate(488 152)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.atmosphere.ifs</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_ifs(...) Path</text>
+</g>
+<g transform="translate(488 280)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.atmosphere.mipas</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_mipas_profile(...) Path</text>
+</g>
+<g transform="translate(24 303)">
+<rect x="0" y="0" width="448" height="204" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.orbits</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">SpaceTrackClient</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__init__(...)</text>
+<text x="16" y="119" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download(...) Path</text>
+<text x="16" y="142" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">close()</text>
+<text x="16" y="165" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__enter__()</text>
+<text x="16" y="188" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">__exit__(...)</text>
+</g>
+<g transform="translate(488 408)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.solar</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_lisird_solar_irradiance(...)</text>
+</g>
+<g transform="translate(24 523)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.spectroscopy.hitran</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_hitran_lines(...) Path</text>
+</g>
+<g transform="translate(488 536)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.spectroscopy.mt_ckd</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_mt_ckd_water_continuum(...)</text>
+</g>
+<g transform="translate(24 651)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">acquisition.terrain</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">download_copernicus_dem(...)</text>
+</g>
+</svg>

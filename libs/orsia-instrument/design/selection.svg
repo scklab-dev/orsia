@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="768" viewBox="0 0 960 768" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Selection rows refer to planned or delivered measurements. Delivered selections also include errors and response.</title>
+<rect x="0" y="0" width="960" height="768" rx="12" fill="#f5f8fb" stroke="none"/>
+<path d="M726 423 L726 463 L657 463 L657 502" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M663 491L657 502L651 491" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M601 581 L601 621 L601 621 L601 660" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M607 649L601 660L595 649" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M385 423 L385 463 L545 463 L545 502" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M551 491L545 502L539 491" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M268 423 L268 463 L268 463 L268 502" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M274 491L268 502L262 491" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M208 581 L208 621 L208 621 L208 660" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M214 649L208 660L202 649" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M253 265 L253 305 L253 305 L253 344" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M259 333L253 344L247 333" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M424 107 L424 147 L234 147 L234 186" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M240 175L234 186L228 175 Z" fill="white" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M480 107 L480 147 L480 147 L480 186" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M486 175L480 186L474 175" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M536 107 L536 147 L726 147 L726 186" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M732 175L726 186L720 175" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<g>
+<rect x="340" y="29" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="37" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="480" y="58" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="480" y="85" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">MeasurementSelection</text>
+</g>
+<g>
+<rect x="38" y="187" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="38" y="195" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="178" y="216" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="178" y="243" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">ComponentSelection</text>
+</g>
+<g>
+<rect x="340" y="187" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="195" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="480" y="216" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="480" y="243" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">SelectedResponse</text>
+</g>
+<g>
+<rect x="642" y="187" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="642" y="195" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="782" y="216" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="782" y="243" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">JointErrors</text>
+</g>
+<g>
+<rect x="200" y="345" width="258" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="200" y="353" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="329" y="374" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="329" y="401" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">ComponentRef</text>
+</g>
+<g>
+<rect x="642" y="345" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="642" y="353" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="782" y="374" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="782" y="401" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">L1B</text>
+</g>
+<g>
+<rect x="68" y="503" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="68" y="511" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="208" y="532" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="208" y="559" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">PlannedMeasurement</text>
+</g>
+<g>
+<rect x="461" y="503" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="461" y="511" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="601" y="532" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="601" y="559" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">Measurement</text>
+</g>
+<g>
+<rect x="68" y="661" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="68" y="669" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="208" y="690" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="208" y="717" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">PlannedComponent</text>
+</g>
+<g>
+<rect x="461" y="661" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="461" y="669" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="601" y="690" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="601" y="717" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">RadianceComponent</text>
+</g>
+<g>
+<rect x="635" y="451" width="112" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="691" y="468" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">measurements</text>
+</g>
+<g>
+<rect x="608" y="609" width="96" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="656" y="626" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">components</text>
+</g>
+<g>
+<rect x="413" y="451" width="104" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="465" y="468" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">measurement</text>
+</g>
+<g>
+<rect x="275" y="451" width="104" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="327" y="468" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">measurement</text>
+</g>
+<g>
+<rect x="215" y="609" width="96" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="263" y="626" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">components</text>
+</g>
+<g>
+<rect x="260" y="293" width="48" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="284" y="310" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">rows</text>
+</g>
+<g>
+<rect x="484" y="155" width="80" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="524" y="172" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">response</text>
+</g>
+<g>
+<rect x="619" y="135" width="64" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="651" y="152" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">errors</text>
+</g>
+</svg>

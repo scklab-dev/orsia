@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="768" viewBox="0 0 960 768" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Separate interfaces select, match and fit points. The resulting estimate retains support and a linearization.</title>
+<rect x="0" y="0" width="960" height="768" rx="12" fill="#f5f8fb" stroke="none"/>
+<path d="M424 107 L424 147 L234 147 L234 186" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M240 175L234 186L228 175" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M480 107 L480 147 L480 147 L480 186" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M486 175L480 186L474 175" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M536 107 L536 147 L726 147 L726 186" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M732 175L726 186L720 175" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M480 423 L480 463 L480 463 L480 502" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M486 491L480 502L474 491" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M424 581 L424 621 L234 621 L234 660" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M240 649L234 660L228 649" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M480 581 L480 621 L480 621 L480 660" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M486 649L480 660L474 649" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M536 581 L536 621 L726 621 L726 660" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M732 649L726 660L720 649" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M726 265 L726 305 L536 305 L536 344" fill="none" stroke="#48677c" stroke-width="1.7" stroke-dasharray="6 5"/><path d="M542 333L536 344L530 333" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<g>
+<rect x="340" y="29" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="37" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="480" y="58" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="480" y="85" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">CorrespondenceCoregistration</text>
+</g>
+<g>
+<rect x="38" y="187" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="38" y="195" width="4" height="62" rx="2" fill="#194d78" stroke="none"/>
+<text x="178" y="216" font-size="14" font-weight="700" fill="#194d78" text-anchor="middle">PROTOCOL</text>
+<text x="178" y="243" font-size="18" font-weight="700" fill="#194d78" text-anchor="middle">PointSelector</text>
+</g>
+<g>
+<rect x="340" y="187" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="195" width="4" height="62" rx="2" fill="#194d78" stroke="none"/>
+<text x="480" y="216" font-size="14" font-weight="700" fill="#194d78" text-anchor="middle">PROTOCOL</text>
+<text x="480" y="243" font-size="18" font-weight="700" fill="#194d78" text-anchor="middle">PointMatcher</text>
+</g>
+<g>
+<rect x="642" y="187" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="642" y="195" width="4" height="62" rx="2" fill="#194d78" stroke="none"/>
+<text x="782" y="216" font-size="14" font-weight="700" fill="#194d78" text-anchor="middle">PROTOCOL</text>
+<text x="782" y="243" font-size="18" font-weight="700" fill="#194d78" text-anchor="middle">TransformEstimator</text>
+</g>
+<g>
+<rect x="340" y="345" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="353" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="480" y="374" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="480" y="401" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">TransformFit</text>
+</g>
+<g>
+<rect x="340" y="503" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="511" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="480" y="532" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="480" y="559" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">TransformEstimate</text>
+</g>
+<g>
+<rect x="38" y="661" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="38" y="669" width="4" height="62" rx="2" fill="#194d78" stroke="none"/>
+<text x="178" y="690" font-size="14" font-weight="700" fill="#194d78" text-anchor="middle">PROTOCOL</text>
+<text x="178" y="717" font-size="18" font-weight="700" fill="#194d78" text-anchor="middle">ImageTransform</text>
+</g>
+<g>
+<rect x="340" y="661" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="669" width="4" height="62" rx="2" fill="#194d78" stroke="none"/>
+<text x="480" y="690" font-size="14" font-weight="700" fill="#194d78" text-anchor="middle">PROTOCOL</text>
+<text x="480" y="717" font-size="18" font-weight="700" fill="#194d78" text-anchor="middle">ReferenceSupport</text>
+</g>
+<g>
+<rect x="642" y="661" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="642" y="669" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="782" y="690" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="782" y="717" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">TransformLinearization</text>
+</g>
+<g>
+<rect x="289" y="135" width="80" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="329" y="152" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">selector</text>
+</g>
+<g>
+<rect x="484" y="155" width="72" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="520" y="172" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">matcher</text>
+</g>
+<g>
+<rect x="587" y="135" width="88" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="631" y="152" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">estimator</text>
+</g>
+<g>
+<rect x="487" y="451" width="80" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="527" y="468" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">estimate</text>
+</g>
+<g>
+<rect x="285" y="609" width="88" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="329" y="626" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">transform</text>
+</g>
+<g>
+<rect x="484" y="629" width="72" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="520" y="646" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">support</text>
+</g>
+<g>
+<rect x="571" y="609" width="120" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="631" y="626" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">linearization</text>
+</g>
+<g>
+<rect x="535" y="293" width="192" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="631" y="310" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">fit returns on success</text>
+</g>
+</svg>

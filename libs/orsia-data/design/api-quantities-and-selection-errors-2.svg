@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="756" viewBox="0 0 960 756" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Quantities and selection errors: FixedColumnOpticsSource, FixedAltitudeSource, PressureProfileSource, CompositionSource, SurfaceFieldSource, ColumnOpticsSource, AltitudeReferenceSource, OrbitalElementSource, OrbitCatalogue, sources.reflectance.</title>
+<rect x="0" y="0" width="960" height="756" rx="12" fill="#f5f8fb" stroke="none"/>
+<g transform="translate(24 24)">
+<rect x="0" y="0" width="448" height="154" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">FixedColumnOpticsSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">sample : ColumnOpticsGrid</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">column_optics(...) ColumnOpticsGrid</text>
+</g>
+<g transform="translate(488 24)">
+<rect x="0" y="0" width="448" height="154" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">FixedAltitudeSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">sample : AltitudeReference</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">altitude_reference(species)</text>
+</g>
+<g transform="translate(24 194)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">PressureProfileSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">pressure_profile(...) PressureProfile</text>
+</g>
+<g transform="translate(488 194)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">CompositionSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">composition_profile(...)</text>
+</g>
+<g transform="translate(24 322)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">SurfaceFieldSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">surface_field(...) SurfaceSample</text>
+</g>
+<g transform="translate(488 322)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">ColumnOpticsSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">column_optics(...) ColumnOpticsGrid</text>
+</g>
+<g transform="translate(24 450)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.atmosphere</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">AltitudeReferenceSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">altitude_reference(species)</text>
+</g>
+<g transform="translate(488 450)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#194d78" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#194d78" text-anchor="start">PROTOCOL</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.orbits</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#194d78" text-anchor="start">OrbitalElementSource</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">orbital_elements(...)</text>
+</g>
+<g transform="translate(24 578)">
+<rect x="0" y="0" width="448" height="154" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#102f48" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#102f48" text-anchor="start">CLASS</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.orbits</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#102f48" text-anchor="start">OrbitCatalogue</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#102f48" text-anchor="start" font-family="Menlo,Consolas,monospace">records</text>
+<path d="M16 112L431 112" stroke="#c2d1dc"/>
+<text x="16" y="138" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">orbital_elements(...)</text>
+</g>
+<g transform="translate(488 578)">
+<rect x="0" y="0" width="448" height="112" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="0" y="10" width="4" height="44" rx="2" fill="#006962" stroke="none"/>
+<text x="16" y="23" font-size="13" font-weight="700" fill="#006962" text-anchor="start">MODULE</text>
+<text x="431" y="23" font-size="14" font-weight="400" fill="#455f73" text-anchor="end" font-family="Menlo,Consolas,monospace">sources.reflectance</text>
+<text x="16" y="51" font-size="20" font-weight="700" fill="#006962" text-anchor="start">Functions</text>
+<path d="M16 70L431 70" stroke="#c2d1dc"/>
+<text x="16" y="96" font-size="16" font-weight="400" fill="#006962" text-anchor="start" font-family="Menlo,Consolas,monospace">snapshot_response(response)</text>
+</g>
+</svg>

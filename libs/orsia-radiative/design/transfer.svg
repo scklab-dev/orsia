@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="768" viewBox="0 0 960 768" role="img" aria-labelledby="title" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Solar and thermal solvers take a common optical column and return spectral radiance.</title>
+<rect x="0" y="0" width="960" height="768" rx="12" fill="#f5f8fb" stroke="none"/>
+<path d="M404 107 L404 147 L404 147 L404 186" fill="none" stroke="#48677c" stroke-width="1.7" stroke-dasharray="6 5"/><path d="M410 175L404 186L398 175" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M555 107 L555 147 L555 147 L555 186" fill="none" stroke="#48677c" stroke-width="1.7" stroke-dasharray="6 5"/><path d="M561 175L555 186L549 175" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M480 265 L480 305 L480 305 L480 344" fill="none" stroke="#48677c" stroke-width="1.7" stroke-dasharray="6 5"/><path d="M486 333L480 344L474 333" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M536 423 L536 463 L726 463 L726 502" fill="none" stroke="#48677c" stroke-width="1.7"/><path d="M732 491L726 502L720 491" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M424 423 L424 463 L234 463 L234 502" fill="none" stroke="#48677c" stroke-width="1.7" stroke-dasharray="6 5"/><path d="M240 491L234 502L228 491" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M480 423 L480 463 L480 463 L480 502" fill="none" stroke="#48677c" stroke-width="1.7" stroke-dasharray="6 5"/><path d="M486 491L480 502L474 491" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M253 581 L253 621 L253 621 L253 660" fill="none" stroke="#48677c" stroke-width="1.7" stroke-dasharray="6 5"/><path d="M259 649L253 660L247 649" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M404 581 L404 621 L404 621 L404 660" fill="none" stroke="#48677c" stroke-width="1.7" stroke-dasharray="6 5"/><path d="M410 649L404 660L398 649" fill="none" stroke="#48677c" stroke-width="1.7" stroke-linejoin="round"/>
+<g>
+<rect x="189" y="29" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="189" y="37" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="329" y="58" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="329" y="85" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">LineAbsorption</text>
+</g>
+<g>
+<rect x="491" y="29" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="491" y="37" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="631" y="58" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="631" y="85" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">MTCKDWater</text>
+</g>
+<g>
+<rect x="340" y="187" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="195" width="4" height="62" rx="2" fill="#006962" stroke="none"/>
+<text x="480" y="216" font-size="14" font-weight="700" fill="#006962" text-anchor="middle">preparation  /  function</text>
+<text x="480" y="243" font-size="18" font-weight="700" fill="#006962" text-anchor="middle">prepare_optics</text>
+</g>
+<g>
+<rect x="340" y="345" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="353" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="480" y="374" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="480" y="401" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">AtmosphericOptics</text>
+</g>
+<g>
+<rect x="38" y="503" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="38" y="511" width="4" height="62" rx="2" fill="#006962" stroke="none"/>
+<text x="178" y="532" font-size="14" font-weight="700" fill="#006962" text-anchor="middle">solar  /  function</text>
+<text x="178" y="559" font-size="18" font-weight="700" fill="#006962" text-anchor="middle">radiance</text>
+</g>
+<g>
+<rect x="340" y="503" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="340" y="511" width="4" height="62" rx="2" fill="#006962" stroke="none"/>
+<text x="480" y="532" font-size="14" font-weight="700" fill="#006962" text-anchor="middle">thermal  /  function</text>
+<text x="480" y="559" font-size="18" font-weight="700" fill="#006962" text-anchor="middle">radiance</text>
+</g>
+<g>
+<rect x="642" y="503" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="642" y="511" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="782" y="532" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="782" y="559" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">AerosolOptics</text>
+</g>
+<g>
+<rect x="189" y="661" width="280" height="78" rx="8" fill="#ffffff" stroke="#c2d1dc"/>
+<rect x="189" y="669" width="4" height="62" rx="2" fill="#102f48" stroke="none"/>
+<text x="329" y="690" font-size="14" font-weight="700" fill="#102f48" text-anchor="middle">CLASS</text>
+<text x="329" y="717" font-size="18" font-weight="700" fill="#102f48" text-anchor="middle">SpectralRadiance</text>
+</g>
+<g>
+<rect x="411" y="135" width="56" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="439" y="152" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">lines</text>
+</g>
+<g>
+<rect x="562" y="135" width="56" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="590" y="152" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">water</text>
+</g>
+<g>
+<rect x="487" y="293" width="72" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="523" y="310" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">returns</text>
+</g>
+<g>
+<rect x="595" y="451" width="72" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="631" y="468" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">aerosol</text>
+</g>
+<g>
+<rect x="297" y="451" width="64" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="329" y="468" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">column</text>
+</g>
+<g>
+<rect x="484" y="471" width="64" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="516" y="488" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">column</text>
+</g>
+<g>
+<rect x="260" y="609" width="72" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="296" y="626" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">returns</text>
+</g>
+<g>
+<rect x="411" y="609" width="72" height="24" rx="4" fill="#f5f8fb" stroke="none"/>
+<text x="447" y="626" font-size="15" font-weight="600" fill="#455f73" text-anchor="middle">returns</text>
+</g>
+</svg>
