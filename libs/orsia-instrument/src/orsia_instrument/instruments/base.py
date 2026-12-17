@@ -12,6 +12,7 @@ from orsia_geometry.terrain import Wgs84Terrain
 from ..acquisition.planning import plan_scan
 from ..acquisition.reads import DetectorReads
 from ..camera.model import GenericCamera
+from ..camera.mounted import MountedCamera
 from ..level1.channels import resolve_channels
 from ..level1.correction import _groups, correct
 from ..level1.formation import form_product, single
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
     from orsia_foundations.pose import PoseTrack
     from orsia_foundations.radiometry import PupilRadiance
     from orsia_foundations.time import TimeInterval
+    from orsia_geometry.geolocation.pose import OpticalMount, Platform
     from orsia_geometry.remap.grids.affine import RasterGrid
     from orsia_geometry.sights import FootprintDiscretization
     from orsia_geometry.terrain import Terrain
@@ -201,6 +203,17 @@ class Instrument[T = None](ABC):
     def _rows(self, l1a, indices, scale, optics, basis, area):
         return [single(l1a, i, scale, l1a.samples[i].channel.band) for i in indices]
 
+    def mount_on(self, platform: Platform, *, mount: OpticalMount) -> MountedInstrument[T]:
+        """Attach this instrument to a moving platform.
+
+        Args:
+            platform: Shared trajectory and attitude, including any realized jitter.
+            mount: Fixed pupil position and optical axes in platform coordinates.
+        Returns:
+            An instrument with a common mount for planning, simulation and processing.
+        """
+        return MountedInstrument(platform, mount, self)
+
     def plan_acquisition(
         self,
         *,
@@ -260,8 +273,6 @@ class Instrument[T = None](ABC):
         """
         if noise.stochastic and rng is None:
             raise ValueError("selected acquisition noise requires rng")
-        if noise.jitter is not None and rng is not None:
-            pose_track = noise.jitter(pose_track, rng)
         timing = plan.resolve()
         channels = resolve_channels(self, self.camera, timing)
         signal = _simulate_charge(self, scene, timing, pose_track, temperatures)
@@ -303,6 +314,86 @@ class Instrument[T = None](ABC):
             Predicted radiances in product order with NaN for unavailable components.
         """
         return l1b.response.predict(scene)[0].astype(np.float64, copy=False)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class MountedInstrument[T = None](MountedCamera):
+    """Plan, simulate and process with a fixed mount on a shared platform.
+
+    Attributes:
+        instrument: Retained instrument configuration, including calibration.
+        camera: Nominal camera of this instrument.
+        platform: Realized platform motion.
+        mount: Fixed pupil offset and optical axes in platform coordinates.
+    """
+
+    instrument: Instrument[T]
+    camera: GenericCamera[OpticalInstrument] = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "camera", self.instrument.camera)
+
+    def plan_acquisition(
+        self, *, scan_interval: TimeInterval | None = None, along_track_gsd_m: float | None = None
+    ) -> AcquisitionPlan:
+        """Schedule a scan using nominal platform motion without jitter.
+
+        Args:
+            scan_interval: Command interval, defaulting to full platform validity.
+            along_track_gsd_m: Ground step in metres, defaulting to transverse pitch.
+        Returns:
+            The command to retain for simulation and L1A processing.
+        Raises:
+            ValueError: Invalid timing, pixels, stationary sight or scan geometry.
+            TypeError: Unsupported optics or nonintegral pixel index.
+        """
+        return self.instrument.plan_acquisition(
+            pose_track=replace(self.platform, jitter=None).optical_pose(self.mount),
+            scan_interval=scan_interval,
+            along_track_gsd_m=along_track_gsd_m,
+        )
+
+    def simulate_l0(
+        self,
+        scene: PupilRadiance,
+        plan: AcquisitionPlan,
+        *,
+        temperatures: T | None = None,
+        noise: AcquisitionNoise = _QUIET,
+        rng: Generator | None = None,
+    ) -> L0:
+        """Execute a command with realized platform motion.
+
+        Args:
+            scene: Radiance at the pupil.
+            plan: Fixed command, including exposure times.
+            temperatures: Required exactly when a thermal model is installed.
+            noise: Detector noise selection, disabled by default.
+            rng: Generator advanced for selected detector draws only.
+        Returns:
+            Decoded DN and telemetry without simulation state.
+        Raises:
+            ValueError: Invalid acquisition or missing hardware, temperatures or RNG.
+        """
+        return self.instrument.simulate_l0(
+            scene, plan, pose_track=self.pose, temperatures=temperatures, noise=noise, rng=rng
+        )
+
+    def to_l1b(self, l1a: L1A, *, navigation: Platform | None = None) -> L1B:
+        """Form measurements with estimated navigation and the same mount.
+
+        Args:
+            l1a: Corrected instrument samples.
+            navigation: Reconstructed platform at the same epoch. Defaults to the
+                nominal motion without jitter. Pass self.platform for perfect knowledge.
+        Returns:
+            Radiances, effective response, quality, support and joint errors.
+        Raises:
+            ValueError: Incompatible configuration or navigation.
+        """
+        if navigation is None:
+            navigation = replace(self.platform, jitter=None)
+        return self.instrument.to_l1b(l1a, self._navigation_pose(navigation))
 
 
 def _simulate_charge(instrument, scene, timing, pose, temperatures):

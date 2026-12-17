@@ -7,7 +7,8 @@ import numpy as np
 
 from orsia_foundations.time import validate_times
 from orsia_geometry.earth.geodetic import from_geocentric, to_geocentric
-from orsia_geometry.frames import frame_rotations
+from orsia_geometry.frames import frame_rotations, transform_states
+from orsia_geometry.geolocation.pointing import AlongTrackScan, Nadir, StareAt, platform_attitude
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from orsia_foundations.pose import EarthFrame, PoseTrack, Rotation3, Vector3
     from orsia_foundations.time import TimeInterval
     from orsia_geometry.frames import CartesianStates, Frame
+    from orsia_geometry.geolocation.jitter import JitterHistory
 
 
 type PoseAt = Callable[[Float64Vector], tuple[FloatDenseMatrix[np.float64], FloatCube[np.float64]]]
@@ -85,58 +87,116 @@ class OpticalPoseModel:
         _validate_rotations(rotations, (times_s.size, 3, 3))
         return origins, rotations
 
-    @classmethod
-    def from_platform(
-        cls,
-        validity: TimeInterval,
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class Platform:
+    """Share a trajectory, orientation and optional jitter across fixed mounts.
+
+    Attributes:
+        trajectory: Stable callable returning Cartesian states in query order for
+            float64 (N,) elapsed SI seconds. Scans can request auxiliary times.
+        validity: Closed interval at a UTC epoch. Defaults to trajectory.validity.
+        frame: Trajectory axes, ITRF, GCRS or TEME. Defaults to trajectory.frame.
+        pointing: Law that derives nominal platform axes from terrestrial states.
+        attitude: Stable callback returning proper float64 (N, 3, 3) rotations from
+            platform to trajectory axes at the requested times. Supply exactly one
+            of pointing and attitude.
+        jitter: Optional shared rotation errors in platform axes over validity.
+
+    Raises:
+        ValueError: Missing support, invalid frame, orientation selection, scan
+            reference time or jitter coverage.
+    """
+
+    trajectory: Callable[[Float64Vector], CartesianStates]
+    validity: TimeInterval
+    frame: Frame
+    pointing: Nadir | StareAt | AlongTrackScan | None
+    attitude: AttitudeAt | None
+    jitter: JitterHistory | None
+
+    def __init__(
+        self,
         trajectory: Callable[[Float64Vector], CartesianStates],
-        attitude: AttitudeAt,
-        mount: OpticalMount,
         *,
-        frame: Frame,
-    ) -> OpticalPoseModel:
-        """Compose a trajectory and platform-to-frame attitude with a fixed mount.
-
-        The caller selects an interval where both sources and any required terrestrial
-        transformation are valid. Trajectory states must match the query's frame, epoch
-        and times. ITRF sources need no Earth orientation data. Other sources
-        use SatKit's Earth orientation data for the rotation to ITRF.
-
-        Returns:
-            A pose that evaluates the composed optical origin and axes in ITRF.
-        Raises:
-            ValueError: The declared trajectory frame is unsupported.
-        """
+        validity: TimeInterval | None = None,
+        frame: Frame | None = None,
+        pointing: Nadir | StareAt | AlongTrackScan | None = None,
+        attitude: AttitudeAt | None = None,
+        jitter: JitterHistory | None = None,
+    ) -> None:
+        if validity is None:
+            validity = getattr(trajectory, "validity", None)
+        if validity is None:
+            raise ValueError("supply validity for a trajectory without time support")
+        if frame is None:
+            frame = getattr(trajectory, "frame", None)
         if frame not in ("ITRF", "GCRS", "TEME"):
-            raise ValueError("unsupported platform trajectory frame")
+            raise ValueError("supply a supported platform trajectory frame")
+        if (attitude is None) == (pointing is None):
+            raise ValueError("supply exactly one of attitude and pointing")
+        if pointing is not None and not isinstance(pointing, (Nadir, StareAt, AlongTrackScan)):
+            raise ValueError("unsupported pointing law")
+        if isinstance(pointing, AlongTrackScan) and not validity.contains_time(
+            pointing.reference_time_s
+        ):
+            raise ValueError("reference_time_s must lie in the platform validity interval")
+        if jitter is not None and not jitter.validity.contains(validity):
+            raise ValueError("jitter must cover platform validity")
+        object.__setattr__(self, "trajectory", trajectory)
+        object.__setattr__(self, "validity", validity)
+        object.__setattr__(self, "frame", frame)
+        object.__setattr__(self, "pointing", pointing)
+        object.__setattr__(self, "attitude", attitude)
+        object.__setattr__(self, "jitter", jitter)
+
+    def _states_at(self, times_s: Float64Vector) -> CartesianStates:
+        states = self.trajectory(times_s.copy())
+        if (
+            states.epoch != self.validity.epoch
+            or states.frame != self.frame
+            or not np.array_equal(states.times_s, times_s)
+        ):
+            raise ValueError(
+                "trajectory states must match the platform epoch, frame and query times"
+            )
+        if self.pointing is not None and self.frame != "ITRF":
+            return transform_states(states, to_frame="ITRF", validity=self.validity)
+        return states
+
+    def optical_pose(self, mount: OpticalMount) -> OpticalPoseModel:
+        """Apply a fixed optical mount to the realized platform motion.
+
+        Args:
+            mount: Pupil offset and optical orientation in platform axes.
+        Returns:
+            An ITRF pose on platform validity. Evaluation rejects inconsistent
+            states, invalid rotations and undefined pointing with ValueError.
+            Non-ITRF trajectories require Earth orientation coverage.
+        """
 
         def compose(
             times_s: Float64Vector,
         ) -> tuple[FloatDenseMatrix[np.float64], FloatCube[np.float64]]:
-            states = trajectory(times_s.copy())
-            if (
-                states.epoch != validity.epoch
-                or states.frame != frame
-                or not np.array_equal(states.times_s, times_s)
-            ):
-                raise ValueError(
-                    "trajectory states must match the platform epoch, frame and query times"
-                )
-            platform = attitude(times_s.copy())
-            _validate_rotations(platform, (times_s.size, 3, 3))
+            states = self._states_at(times_s)
+            if self.pointing is not None:
+                platform = platform_attitude(self.pointing, states, self._states_at)
+            else:
+                assert self.attitude is not None
+                platform = self.attitude(times_s.copy())
+                _validate_rotations(platform, (times_s.size, 3, 3))
+            if self.jitter is not None:
+                platform = platform @ self.jitter.evaluate(times_s)
             origin = states.positions_m + platform @ mount.offset_p_m
             rotation = platform @ mount.optical_to_platform
-            if frame == "ITRF":
+            if states.frame == "ITRF":
                 return origin, rotation
             terrestrial = frame_rotations(
-                times_s,
-                validity=validity,
-                from_frame=frame,
-                to_frame="ITRF",
+                times_s, validity=self.validity, from_frame=self.frame, to_frame="ITRF"
             )
             return np.einsum("nij,nj->ni", terrestrial, origin), terrestrial @ rotation
 
-        return cls(validity, compose)
+        return OpticalPoseModel(self.validity, compose)
 
 
 def nadir_motion(pose_track: PoseTrack, interval: TimeInterval) -> tuple[float, float]:

@@ -1,7 +1,7 @@
 """Evaluate one sampled, interpolable GCRS arc without extrapolation."""
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 import numpy as np
 
@@ -20,6 +20,7 @@ class Ephemeris:
     for the intended error budget. The immutable state batch is retained as-is.
     """
 
+    frame: ClassVar[Literal["GCRS"]] = "GCRS"
     samples: CartesianStates
     validity: TimeInterval = field(init=False)
 

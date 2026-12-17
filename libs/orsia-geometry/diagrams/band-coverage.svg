@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="236" viewBox="0 0 800 236" role="img" aria-labelledby="title desc">
+  <title id="title">Shared ground coverage of two bands</title>
+  <desc id="desc">The three panels show the same ground area. Dashed edges separate overlapping footprints within each band. Each union counts a location once. The dark polygon is the intersection of the two unions.</desc>
+  <rect width="800" height="236" rx="14" fill="#f2f7fa"/>
+  <defs>
+    <path id="a" d="M0 0 H110 V16 H185 V88 H75 V72 H0 Z"/>
+    <path id="b" d="M35 43 H137 V60 H212 V125 H110 V108 H35 Z"/>
+  </defs>
+  <g stroke-width="2" stroke-linejoin="round">
+    <g transform="translate(24 52)" stroke="#28638b">
+      <use href="#a" fill="#cce5f6"/>
+      <path d="M75 72 V16 H110 V72 H75" fill="none" stroke-dasharray="5 4"/>
+    </g>
+    <g transform="translate(294 52)" stroke="#006f6b">
+      <use href="#b" fill="#c0e8df"/>
+      <path d="M110 108 V60 H137 V108 H110" fill="none" stroke-dasharray="5 4"/>
+    </g>
+    <g transform="translate(564 52)">
+      <use href="#a" fill="#cce5f6" stroke="#28638b"/>
+      <use href="#b" fill="#c0e8df" stroke="#006f6b"/>
+      <path d="M35 43 H137 V60 H185 V88 H75 V72 H35 Z" fill="#143752" stroke="#143752"/>
+    </g>
+  </g>
+  <path d="M265 19 V216 M535 19 V216" stroke="#b4cbd9" stroke-width="1.5"/>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle" fill="#143752">
+    <g font-size="19" font-weight="bold">
+      <text x="130" y="31" fill="#28638b">Band A</text>
+      <text x="400" y="31" fill="#006f6b">Band B</text>
+      <text x="670" y="31">Both bands</text>
+    </g>
+    <g font-size="17">
+      <text x="130" y="211">Union of footprints in A</text>
+      <text x="400" y="211">Union of footprints in B</text>
+      <text x="670" y="211">Intersection of the unions</text>
+      <text x="694" y="132" fill="white" font-weight="bold">Shared</text>
+    </g>
+  </g>
+</svg>

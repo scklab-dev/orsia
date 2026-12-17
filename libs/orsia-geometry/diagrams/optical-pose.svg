@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="220" viewBox="0 0 800 220" role="img" aria-labelledby="title desc">
+  <title id="title">One optical pose model for two ground queries</title>
+  <desc id="desc">The platform and mount supply the optical pose model. Arrows show how the model supplies pupil positions and orientations to both a ray query at known times and a clock for cumulative travel.</desc>
+  <rect width="800" height="220" rx="14" fill="#f2f7fa"/>
+  <g fill="white" stroke="#91aec4" stroke-width="1.5">
+    <rect x="16" y="16" width="218" height="86" rx="9"/>
+    <rect x="16" y="118" width="218" height="86" rx="9"/>
+    <rect x="286" y="52" width="204" height="116" rx="9" fill="#143752" stroke="#143752"/>
+    <rect x="542" y="16" width="242" height="86" rx="9" fill="#d7f2eb" stroke="#549b90"/>
+    <rect x="542" y="118" width="242" height="86" rx="9" fill="#d7f2eb" stroke="#549b90"/>
+  </g>
+  <g fill="none" stroke="#385973" stroke-width="2.5" stroke-linejoin="round">
+    <path d="M234 59 H256 V86 H276 M234 161 H256 V134 H276"/>
+    <path d="M490 86 H520 V59 H532 M490 134 H520 V161 H532"/>
+  </g>
+  <path fill="#385973" d="M273 80 l13 6 -13 6 Z M273 128 l13 6 -13 6 Z M529 53 l13 6 -13 6 Z M529 155 l13 6 -13 6 Z"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="17" text-anchor="middle" fill="#143752">
+    <g font-size="19" font-weight="bold">
+      <text x="125" y="41">Platform</text>
+      <text x="125" y="148">OpticalMount</text>
+      <text x="388" y="85" fill="white">Optical pose model</text>
+      <text x="663" y="49">rays_to_ground</text>
+      <text x="663" y="151">ground_travel_clock</text>
+    </g>
+    <text x="125" y="66">Trajectory and either</text>
+    <text x="125" y="87">attitude or pointing law</text>
+    <text x="125" y="174">Pupil offset and rotation</text>
+    <text x="125" y="194">relative to the platform</text>
+    <text x="388" y="114" fill="white">Pupil position and</text>
+    <text x="388" y="137" fill="white">orientation over time</text>
+    <text x="663" y="77">Find the ground contact.</text>
+    <text x="663" y="179">Find the first arrival time.</text>
+  </g>
+</svg>

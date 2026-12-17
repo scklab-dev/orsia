@@ -38,14 +38,12 @@ class AcquisitionNoise:
         dark_shot: Draw dark electrons independently per increment.
         independent_read: Draw Gaussian noise using `read_noise_e_rms`.
         correlated_read: Optional joint sampler in electrons on the schedule axis.
-        jitter: Optional whole-track perturbation, sampled once before integration.
     """
 
     photon_shot: bool = False
     dark_shot: bool = False
     independent_read: bool = False
     correlated_read: Callable[[ReadSchedule, Generator], Float64Vector] | None = None
-    jitter: Callable[[PoseTrack, Generator], PoseTrack] | None = None
 
     @property
     def stochastic(self) -> bool:
@@ -55,7 +53,6 @@ class AcquisitionNoise:
             or self.dark_shot
             or self.independent_read
             or self.correlated_read is not None
-            or self.jitter is not None
         )
 
 

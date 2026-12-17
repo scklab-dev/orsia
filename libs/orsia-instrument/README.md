@@ -6,13 +6,13 @@ Use [`orsia_instrument.selection`](selection.md) to select components from a Lev
 
 ## Process an acquisition
 
-Choose an [instrument](#delivered-measurements) and keep the acquisition plan that specifies which pixels to read and when. Each step returns a [product](src/orsia_instrument/products.py) in memory.
+Choose an [instrument](#delivered-measurements) and keep the acquisition plan that specifies which pixels to read and when. Here `mounted` combines the instrument, platform and fixed optical mount. Each step returns a [product](src/orsia_instrument/products.py) in memory.
 
 | Product | Creation | Result |
 | --- | --- | --- |
-| [L0](#obtain-l0) | Decode telemetry into `L0` or simulate it with `l0 = instrument.simulate_l0(scene, plan, pose_track=pose)` | `l0.reads.dn` holds raw digital numbers (DN). `l0.reads.received` tells you which reads arrived. |
+| [L0](#obtain-l0) | Decode telemetry into `L0` or simulate it with `l0 = mounted.simulate_l0(scene, plan)` | `l0.reads.dn` holds raw digital numbers (DN). `l0.reads.received` tells you which reads arrived. |
 | [Level 1A (L1A)](#create-l1a) | `l1a = instrument.to_l1a(l0, plan)` | `l1a.samples` holds corrected detector signals in electrons or electrons per second. |
-| [Level 1B (L1B)](#create-l1b) | `l1b = instrument.to_l1b(l1a, navigation=pose)` | `l1b.measurements` groups radiances by scene element and acquisition cycle. `l1b.unit` gives their unit. |
+| [Level 1B (L1B)](#create-l1b) | `l1b = mounted.to_l1b(l1a)` | `l1b.measurements` groups radiances by scene element and acquisition cycle. `l1b.unit` gives their unit. |
 
 The example follows one pixel through a 10 ms exposure. The imager observes a uniform scene through a fixed filter centred at 1650 nm. We know the input spectral radiance, so we can check how closely L1B recovers it.
 
@@ -67,28 +67,36 @@ instrument = FixedFilterImager(
 )
 ```
 
-To [plan the scan](#plan-a-scan), supply the predicted optical pose. The pose gives the pupil position in metres and the rotation from the [common optical axes](../orsia-foundations/README.md#optical-axes-and-pupil-pose) to the International Terrestrial Reference Frame (ITRF). Here the pupil starts 500 km above the equator and moves south at 5,000 m/s. The rotation columns point east, south and down at the start of the scan.
+To [plan the scan](#plan-a-scan), mount the instrument on a [platform](../orsia-geometry/README.md#choose-platform-pointing). The pose gives the pupil position in metres and the rotation from the [common optical axes](../orsia-foundations/README.md#optical-axes-and-pupil-pose) to the International Terrestrial Reference Frame (ITRF). Here the pupil starts 500 km above the equator and moves south at 5,000 m/s. The rotation columns point east, south and down at the start of the scan.
 
 ```python
-class ScanPose:
-    validity = interval
-    earth_frame = "ITRF"
-
-    def at(self, t_s):
-        origin = np.array([6878137, 0, -5000 * t_s], dtype=np.float64)
-        rotation = np.array([[0, 0, -1], [1, 0, 0], [0, -1, 0]], dtype=np.float64)
-        return origin, rotation
+from orsia_geometry.frames import CartesianStates
+from orsia_geometry.geolocation.pose import OpticalMount, Platform
 
 
-pose = ScanPose()
-plan = instrument.plan_acquisition(pose_track=pose, along_track_gsd_m=50.0)
+def trajectory(times_s):
+    zeros = np.zeros_like(times_s)
+    position = np.column_stack((zeros + 6878137, zeros, -5000 * times_s))
+    velocity = np.column_stack((zeros, zeros, zeros - 5000))
+    return CartesianStates(epoch, "ITRF", times_s, position, velocity)
+
+
+def attitude(times_s):
+    rotation = np.array([[0, 0, -1], [1, 0, 0], [0, -1, 0]], dtype=np.float64)
+    return np.broadcast_to(rotation, (len(times_s), 3, 3))
+
+
+platform = Platform(trajectory, validity=interval, frame="ITRF", attitude=attitude)
+mount = OpticalMount(np.zeros(3, dtype=np.float64), np.eye(3, dtype=np.float64))
+mounted = instrument.mount_on(platform, mount=mount)
+plan = mounted.plan_acquisition(along_track_gsd_m=50.0)
 ```
 
-The central sight travels one 50 m step in 10 ms. The resulting `AcquisitionPlan` schedules one read at 0.01 s after the UTC epoch. We use the same pose for planning, simulation and navigation to exclude pointing errors from the comparison. Keep `plan` for L1A processing even if you later revise the trajectory.
+The central sight travels one 50 m step in 10 ms. The resulting `AcquisitionPlan` schedules one read at 0.01 s after the UTC epoch. Planning uses nominal motion and excludes any separate platform jitter. Keep `plan` for L1A processing even if you later revise the trajectory.
 
 ### Obtain L0
 
-**From a simulation.** Supply the scene radiance at the entrance pupil and the physical trajectory. Here the spectral radiance is 0.02 W m⁻² sr⁻¹ nm⁻¹ at every wavelength in the band.
+**From a simulation.** Supply the scene radiance at the entrance pupil. The mounted instrument uses the realized trajectory and attitude. Here the spectral radiance is 0.02 W m⁻² sr⁻¹ nm⁻¹ at every wavelength in the band.
 
 ```python
 class UniformScene:
@@ -97,12 +105,14 @@ class UniformScene:
 
 
 scene = UniformScene()
-l0 = instrument.simulate_l0(scene, plan, pose_track=pose)
+l0 = mounted.simulate_l0(scene, plan)
 assert l0.reads.received[0] and l0.reads.flags[0] == 0
 print(l0.reads.dn)  # [1283]
 ```
 
-By default, `simulate_l0` uses the mean charge without random draws. It still applies the full-well limit, rounds to integer DN and clips to the converter range. To [simulate noise](#variation-in-raw-pixel-values), select photon shot noise, dark shot noise, independent or correlated read noise, or pointing jitter with [`AcquisitionNoise`](src/orsia_instrument/simulation/readout.py). Pass the selection as `noise` and a NumPy random generator as `rng` to `simulate_l0`.
+By default, `simulate_l0` uses the mean charge without random draws. It still applies the full-well limit, rounds to integer DN and clips to the converter range. To [simulate noise](#variation-in-raw-pixel-values), select photon shot noise, dark shot noise, or independent or correlated read noise with [`AcquisitionNoise`](src/orsia_instrument/simulation/readout.py). Pass the selection as `noise` and a NumPy random generator as `rng` to `simulate_l0`.
+
+For [pointing jitter](../orsia-geometry/reference.md#platform-jitter), sample one history before mounting the instruments and pass it as `jitter` to `Platform`. Each instrument evaluates the same motion at its own exposure times. Changing `time_samples_per_exposure` changes the integration rule while preserving the motion.
 
 For optical background, set `instrument.thermal_model` and pass `temperatures` to `simulate_l0` for each acquisition. When using `ImagerThermalModel`, the simulation uses the current instrument’s camera. `instrument.straylight` adds mean photoelectrons before `instrument.optical_coupling` redistributes the increments. `FocalPlaneArray.electronic_coupling` acts on the accumulated charge after well saturation and read noise, before conversion to DN. Each coupling receives the full schedule and a `float64` vector in read order and returns a vector on the same axis.
 
@@ -156,10 +166,10 @@ L1A retains the timing, viewing directions, optical states and reference roles. 
 
 ### Create L1B
 
-Supply the reconstructed trajectory as `navigation`. For this imager the processor divides the corrected charge by the sensitivity of the pixel. By default, it calculates that sensitivity as the charge a flat spectrum of unit spectral radiance would produce in the same exposure.
+For this imager the processor divides the corrected charge by the sensitivity of the pixel. By default, it calculates that sensitivity as the charge a flat spectrum of unit spectral radiance would produce in the same exposure.
 
 ```python
-l1b = instrument.to_l1b(l1a, navigation=pose)
+l1b = mounted.to_l1b(l1a)
 measurement = l1b.measurements[0]
 component = measurement.components[0]
 assert component.valid, component.status
@@ -171,10 +181,12 @@ The sensitivity is about 127,321.55 electrons per unit spectral radiance. Dividi
 
 `l1b.values` and `l1b.status` are one-dimensional arrays in measurement order, then component order. Missing components keep their place with a `NaN` value. Use `measurement.complete` when you need every component and sufficient common coverage. `measurement.cycle_closed` only tells you whether `through_s` has reached the last scheduled contribution. You can [select valid components](selection.md#select-level-1b-components) from an incomplete measurement.
 
+`mounted.to_l1b(l1a)` uses the nominal platform motion without the separate jitter history. For reconstructed navigation, supply `navigation=estimated_platform` at the same epoch. Use `navigation=mounted.platform` only when the processing model should know the realized motion exactly. All three options retain the instrument mount.
+
 ### Reprocess an acquisition
 
 - **From L0:** rerun `to_l1a` with the original plan if you change the detector calibration, sample geometry, optical states or reference assignments. Then regenerate L1B.
-- **From L1A:** rerun `to_l1b` if you change navigation or radiometric sensitivity while keeping the channel geometry and states fixed. Keep the same `configuration` identifier. A `swath` requires navigation. Without navigation, native measurements retain instrument-relative directions and predictions use an identity pose at the origin.
+- **From L1A:** rerun `to_l1b` if you change navigation or radiometric sensitivity while keeping the channel geometry and states fixed. Keep the same `configuration` identifier. A `swath` requires navigation. When calling `instrument.to_l1b` directly without navigation, native measurements retain instrument-relative directions and predictions use an identity pose at the origin.
 
 Keep the camera, poses and calibration laws fixed while using a product. To study an error in the optical prescription, plan with the nominal instrument and use `dataclasses.replace` to change the filter on a simulation variant. Simulate the original plan with that variant and process the resulting L0 with the nominal instrument. Keep the commanded channel identifiers unchanged. By default, `SpectralResponses` uses the processing instrument’s camera. Supply `SpectralResponses.camera` to use a separate estimate.
 
@@ -291,11 +303,7 @@ print(area[0, 0, 0])  # [1.8e-05 3.6e-05 1.8e-05]
 Now expose the pixel for 10 ms. The camera scans a uniform scene with a spectral radiance of 0.02 W m⁻² sr⁻¹ nm⁻¹ at the entrance pupil. The shutter stays open until the detector reads the pixel.
 
 ```python
-acquisition = camera.acquisition(
-    plan.resolve(),
-    pose,
-    time_samples_per_exposure=1,
-)
+acquisition = mounted.acquisition(plan.resolve(), time_samples_per_exposure=1)
 mean = acquisition.charge(scene)
 print(mean.electrons, mean.valid)
 ```
@@ -395,15 +403,113 @@ A read can arrive and still be unusable. The detector might have saturated, for 
 
 If you removed the gap and paired the two remaining radiances with the first two positions in the schedule, you would put the zero in the wrong place. Each position identifies a detector, row, column and set of exposure times. To find the ground location, you also need the camera’s viewing direction and pose at the time of observation.
 
-Use `detector_projection(camera)` to map a detector row and column to a viewing direction. If the focal plane has several detectors, you must specify `detector_id`.
+Use `camera.mount_on(platform, mount=mount)` to obtain a `MountedCamera`, or `instrument.mount_on(platform, mount=mount)` for a `MountedInstrument` that also plans scans and processes products. Both support the following operations:
+
+- `mounted.acquisition(timing, time_samples_per_exposure=...)` configures optical prediction for a resolved read schedule using the realized pose.
+- `mounted.detector_to_ground(pixels_rc, times_s, surface=...)` locates continuous `(row, column)` coordinates using that same pose. For processing, supply `navigation=estimated_platform` to use the reconstructed motion instead. Check the [status of each ray](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time).
+- `mounted.stare_at(site_itrf_m, pixel_rc=...)` returns a new assembly that points the chosen ray at a fixed site before jitter. Mount other instruments on the returned platform to share this pointing command.
+
+The last two operations use `detector_projection(camera)` to map a detector row and column to a viewing direction. If the focal plane has several detectors, you must specify `detector_id`.
 
 For a `FilterBasedImager`, omit `wavelength_nm`. For `SlitOptics`, dispersion shifts the image along the detector, so supply a finite, positive vacuum wavelength in nm as `wavelength_nm`. For other models, including `TwoBeamOptics` and `MultiChannelOptics`, `detector_projection` raises `TypeError` because no built-in projection is available.
 
-Pass the projection as `detector` to `detector_to_ground` in [Orsia Geometry](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time). Geometry uses the pose to trace the ray to the surface.
+For a separate pose model, pass the projection as `detector` to `detector_to_ground` in [Orsia Geometry](../orsia-geometry/reference.md#geolocation-at-a-known-exposure-time). Geometry uses the pose to trace the ray to the surface.
 
 That point locates the nominal ray at one instant. During a scan, the camera moves while the shutter is open, and each pixel receives light from a range of directions. To see whether two bands observed the same area, compare their [ground footprints](selection.md#check-coverage-of-a-ground-line).
 
 The [frame mode](#produce-level-1b-frames) places the radiance and geometry together and retains the validity mask.
+
+## Point a pixel at a site
+
+**Example: hold a site on an off-centre pixel during an exposure.** Run the [trajectory and pointing blocks](../orsia-geometry/README.md#build-a-platform-trajectory) through **Choose platform pointing** first. They supply `np`, `validity`, a nadir `platform` and `OpticalMount`. For this camera, replace the aligned mount with a tilted mount whose pupil is 1 m from the platform origin. Pointing platform +Z at the site would ignore both the mount and the pixel direction.
+
+```python
+from orsia_foundations import SpectralCurve
+from orsia_instrument import (
+    Detector, EntranceOptics, FixedFilterOptics, FocalPlaneArray, GenericCamera,
+    IdealPointImage, OpticalFilter,
+)
+
+mount = OpticalMount(
+    offset_p_m=np.array([1, 0, 0], dtype=np.float64),
+    optical_to_platform=np.array(
+        [[0.8, 0, 0.6], [0, 1, 0], [-0.6, 0, 0.8]], dtype=np.float64,
+    ),
+)
+detector = Detector("chip", (3, 3), (10e-6, 10e-6), quantum_efficiency=0.5)
+band = SpectralCurve(np.array([500, 510], dtype=np.float64), np.ones(2, dtype=np.float64))
+camera = GenericCamera(
+    EntranceOptics(focal_length_m=0.1, pupil_area_m2=1e-4, transmission=band),
+    FixedFilterOptics(OpticalFilter(1.0), IdealPointImage()),
+    FocalPlaneArray.single(detector),
+)
+mounted = camera.mount_on(platform, mount=mount)
+```
+
+Choose row 0, column 2, with `(0, 0)` at the first pixel centre. The site lies near the ground track at 5 s. Convert WGS84 latitude and longitude in radians and ellipsoidal height in metres to an ITRF position. `stare_at` returns a new mounted camera, `tracking`. The original `platform` still follows nadir. `tracking.platform` points the selected pixel at the site.
+
+```python
+from orsia_geometry.earth.geodetic import to_geocentric
+from orsia_geometry.geolocation.status import GeolocationStatus
+
+site = to_geocentric(np.deg2rad(37.226), np.deg2rad(-53.897), np.float64(0))
+tracking = mounted.stare_at(site, pixel_rc=(0, 2))
+exposure_s = np.array([4.9995, 5, 5.0005], dtype=np.float64)
+pixels_rc = np.array([[0, 2], [0, 2], [0, 2]], dtype=np.float64)
+hit = tracking.detector_to_ground(pixels_rc, exposure_s, surface="ellipsoid")
+assert np.all(hit.status == GeolocationStatus.OK)
+error_m = np.linalg.norm(to_geocentric(*hit.ground_llh.T) - site, axis=1)
+print(error_m)
+```
+
+`error_m` measures the distance to the site at the start, midpoint and end of the 1 ms exposure. Geometry traces the ray from the pupil to the first surface contact. Check the status before using `ground_llh`: `OUT_OF_FIELD` marks an unsupported detector coordinate, `MISS` means the ray misses the surface and `INDETERMINATE` means Geometry could not resolve the contact. An `OK` contact can still be in front of the intended site.
+
+### Share platform jitter between instruments
+
+Draw one [jitter history](../orsia-geometry/reference.md#platform-jitter) and create `flight` by adding it to a copy of `tracking.platform`. **Mount both cameras on `flight`** to share the pointing command and the jitter. Give each camera its own `OpticalMount`.
+
+The rotation errors have a standard deviation of 1 microradian per axis at each point on the jitter grid. Each camera interpolates the same history at its own exposure times. A finer integration step adds no random draws.
+
+```python
+from dataclasses import replace
+from orsia_geometry.geolocation.jitter import GaussianJitter
+
+model = GaussianJitter(sigma_rad=(1e-6, 1e-6, 1e-6), max_step_s=0.0001)
+jitter = model.sample(validity, np.random.default_rng(42))
+flight = replace(tracking.platform, jitter=jitter)
+
+imager = camera.mount_on(flight, mount=mount)
+second_mount = replace(mount, offset_p_m=np.zeros(3, dtype=np.float64))
+second_imager = camera.mount_on(flight, mount=second_mount)
+
+actual = imager.detector_to_ground(pixels_rc, exposure_s, surface="ellipsoid")
+second = second_imager.detector_to_ground(pixels_rc, exposure_s, surface="ellipsoid")
+assert np.all(actual.status == GeolocationStatus.OK)
+assert np.all(second.status == GeolocationStatus.OK)
+offset_m = to_geocentric(*second.ground_llh.T) - to_geocentric(*actual.ground_llh.T)
+print(np.linalg.norm(offset_m, axis=1))
+```
+
+The pointing command holds the site on pixel `(0, 2)` of `imager` before jitter. Both cameras have the same tilt and undergo the same rotation at any given instant. Their pupils are 1 m apart along the platform X axis. With this tilt, the two rays from pixel `(0, 2)` hit the ground about 0.80 m apart at each of the three times.
+
+### Compare actual and estimated ground positions
+
+For `imager` alone, compare two navigation choices. By default, `detector_to_ground` uses the motion of `flight`, including jitter (`actual` above). Passing `navigation=tracking.platform` keeps the same mount but uses only the commanded attitude (`estimated`).
+
+```python
+estimated = imager.detector_to_ground(
+    pixels_rc, exposure_s, surface="ellipsoid", navigation=tracking.platform,
+)
+assert np.all(estimated.status == GeolocationStatus.OK)
+delta_m = to_geocentric(*actual.ground_llh.T) - to_geocentric(*estimated.ground_llh.T)
+print(np.linalg.norm(delta_m, axis=1))
+```
+
+The distances between `actual` and `estimated` are approximately 0.30, 0.44 and 0.75 m at the start, midpoint and end of the exposure. These offsets measure the effect of jitter on `imager` alone.
+
+By default, [Level 1B processing](#create-l1b) excludes the added platform jitter and uses the same navigation as `estimated` in this example. To use recorded attitude, pass `Platform(trajectory, attitude=attitude_at)` as `navigation`. Both platforms must use the same epoch.
+
+For optical prediction, [configure the acquisition](#geolocate-detector-coordinates) on `imager`. If you already have optical directions, use `imager.pose` in the [ray tracing example](../orsia-geometry/README.md#geolocation-at-a-known-exposure-time).
 
 ## Reference
 
@@ -413,6 +519,7 @@ Import camera components and common scheduling types from `orsia_instrument`. Im
 
 | Task | Modules |
 | --- | --- |
+| Mount a camera or a configured instrument | `camera.mounted`, `instruments.base` |
 | Plan a scan and interpret detector reads | `acquisition.planning`, `acquisition.scheduling`, `acquisition.reads`, `acquisition.spectra` |
 | Predict charge and response or simulate raw counts | `simulation.prediction`, `simulation.thermal`, `simulation.readout` |
 | Correct and calibrate detector data | `level1.correction`, `level1.calibration` |
@@ -450,13 +557,11 @@ A reset starts a new accumulation of charge. A shutter opening determines when s
 
 `instrument.plan_acquisition` delegates ground-step scans to [`plan_scan`](src/orsia_instrument/acquisition/planning.py). The camera must have a single detector and use `FilterBasedImager` or `SlitOptics`. Other optical models raise `TypeError`. Supply a smooth predicted optical `pose_track` in ITRF, including any mirror rotation. The scan spans `pose_track.validity` unless you supply a shorter `scan_interval` at the same UTC epoch.
 
-**Ground travel.** The planner traces the centre of the placed detector or slit onto the WGS84 ellipsoid. It accumulates distance in metres along that trace, including motion after a reversal. It rejects a stationary trace, an invalid interval or a required ray that misses the ellipsoid. This planning model excludes terrain relief.
+**Ground travel.** The planner chooses the central ray of the placed detector or slit. It calls [Geometry’s `ground_travel_clock`](../orsia-geometry/README.md#measure-ground-travel) once to convert cumulative distances into times on WGS84. The clock includes resolved reversals and excludes terrain relief. An invalid interval, unresolved motion or a required ray that misses the ellipsoid raises `ValueError`.
 
-**Frame starts.** The first exposure starts at the beginning of the interval. Each subsequent frame starts when the centre has travelled one step from the previous start. Set `along_track_gsd_m` to prescribe a positive step in metres. Otherwise the planner projects two rays half a transverse pitch on either side of the centre at each start. The step is the distance between their ground intersections. The transverse pitch is one detector column for a filter imager or one detector row divided by the absolute along-slit magnification for a slit spectrometer.
+**Frame starts.** The first exposure starts at the beginning of the interval. Each subsequent frame starts when the centre has travelled one step from the previous start. Set `along_track_gsd_m` to prescribe a positive step in metres. Otherwise the planner selects two rays half a transverse pitch on either side of the centre. At each start it calls `projected_separation_m` to obtain the current step. The planner adds this step to the cumulative distance and asks the clock for the next start. The transverse pitch is one detector column for a filter imager or one detector row divided by the absolute along-slit magnification for a slit spectrometer.
 
 **Exposure ends.** By default, integration ends after the sight travels the step minus `along_track_gap_m`. The gap defaults to zero and must be smaller than each step and nonnegative. With `exposure_s` set, the planner uses that duration in seconds. A nonzero gap or an overlap with the next start raises `ValueError`. A complete exposure can fit even when the next start falls outside the interval.
-
-**Numerical limits.** The planner bisects time segments to at most 50 ms and at most one sixteenth of the scan duration. It subdivides further if the two half chords exceed the full chord by more than the larger of 10 nm and `1e-10` times the chord length. It adds four thirds of that excess to the chord length to estimate the arc. It finds each first arrival with a bracketed root search on the local distance, scaling the correction with the cube of the partial chord fraction. Distances within 10 nm of a sampled boundary use that boundary time. The pose must vary smoothly enough for the samples to resolve changes of direction. These numerical tolerances do not specify physical pointing accuracy.
 
 The returned `AcquisitionPlan` contains one read per selected pixel at the end of each complete exposure, with the shutter open. `pixels` follows `regular_frames` and defaults to the full detector. If no exposure fits, the plan contains no reads. `plan.resolve()` gives the schedule. Pass the same plan and the realized optical pose to `simulate_l0` to evaluate pointing errors without changing the commanded times.
 

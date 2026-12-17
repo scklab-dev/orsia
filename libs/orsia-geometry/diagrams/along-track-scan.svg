@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="264" viewBox="0 0 800 264" role="img" aria-labelledby="title desc">
+  <title id="title">Alternative targets of platform +Z in an along-track scan</title>
+  <desc id="desc">For an exposure at t after the reference time r, all three directions start at the platform position at t. The solid line aims at the nadir point for an intermediate time. The dashed lines show the two limiting directions.</desc>
+  <rect width="800" height="264" rx="14" fill="#f2f7fa"/>
+  <path d="M0 211 Q400 147 800 163 V250 Q800 264 786 264 H14 Q0 264 0 250 Z" fill="#dceaf3"/>
+  <path d="M0 211 Q400 147 800 163" fill="none" stroke="#557a94" stroke-width="2"/>
+  <!-- The ground profile has a horizontal tangent at the current nadir, x = 640. -->
+  <path d="M112 194.65 L640 49 V159.8" fill="none" stroke="#28638b" stroke-width="2.5" stroke-dasharray="8 6"/>
+  <path d="M640 49 L372 168.78" stroke="#006f6b" stroke-width="4"/>
+  <circle cx="640" cy="49" r="8" fill="#143752"/>
+  <g fill="#28638b" stroke="white" stroke-width="2">
+    <circle cx="112" cy="194.65" r="7"/>
+    <circle cx="640" cy="159.8" r="7"/>
+    <circle cx="372" cy="168.78" r="9" fill="#006f6b"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#143752" font-size="17">
+    <text x="24" y="34" font-size="20" font-weight="bold">AlongTrackScan</text>
+    <text x="24" y="60">Three choices for platform +Z</text>
+    <text x="24" y="85" fill="#48647a">t &gt; r, not to scale</text>
+    <g text-anchor="middle">
+      <text x="640" y="29" font-weight="bold" font-size="19">Platform at time t</text>
+      <g font-weight="bold" font-size="18">
+        <text x="112" y="226">speed_ratio = 0</text>
+        <text x="372" y="200" fill="#006f6b">0 &lt; speed_ratio &lt; 1</text>
+        <text x="640" y="191">speed_ratio = 1</text>
+      </g>
+      <text x="112" y="249">Nadir at r</text>
+      <text x="372" y="223">Nadir at the rescaled time</text>
+      <text x="640" y="214">Nadir at t</text>
+    </g>
+  </g>
+</svg>

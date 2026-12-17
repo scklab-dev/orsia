@@ -1,218 +1,206 @@
 # Orsia Geometry
 
-Locate a detector measurement on Earth or transfer measurements to a map. Choose the operation from the spatial information that comes with the data.
+To follow a line of sight on Earth, choose a `Platform` trajectory and pointing law. The `OpticalMount` fixes the pupil position and optical axes relative to that platform. With the resulting pose you can locate a ray at a given time or find when its ground contact has travelled a given distance.
 
-| Starting information | What to do |
+![The platform and mount supply one optical pose model. Both rays_to_ground and ground_travel_clock use that model.](diagrams/optical-pose.svg)
+
+| Result | Operation |
 | --- | --- |
-| Exposure time, position and pointing | [Trace a viewing direction](#trace-dated-optical-rays) or [locate a detector coordinate](#geolocation-at-a-known-exposure-time). |
-| Latitude and longitude at each pixel centre | [Interpolate at the centres of a new grid](#regrid-a-geolocated-image). |
-| Matching pixel coordinates in two images | [Sample one image on the other](#sample-using-a-reference-to-source-pixel-map). |
-| Ground polygons for individual reads | [Average values by overlap](#aggregate-by-footprint-overlap) and measure area coverage. |
-| Orbital elements or a sampled trajectory | [Predict the position at exposure time](#trajectories-and-dated-frames). You also need the instrument attitude and mounting geometry to predict pointing. |
+| Platform position and velocity at exposure time | [Propagate a TLE with SGP4](#local-orbital-elements) or [integrate an orbit from an initial state](#numerical-propagation). |
+| Camera position and orientation at exposure time | [Choose the platform pointing](#choose-platform-pointing) and apply the camera mount. |
+| Ground contact of an optical direction | [Trace a ray](#geolocation-at-a-known-exposure-time) with `rays_to_ground`. |
+| Time to travel a given distance on WGS84 | [Follow the ground contact](#measure-ground-travel) with `ground_travel_clock`. |
+| Ground point seen by a detector coordinate | [Supply a detector projection](reference.md#geolocation-at-a-known-exposure-time) to `detector_to_ground`. |
+| Detector coordinate or time of passage over a site | [Project the site or solve for a scan crossing](#find-a-detector-coordinate-or-crossing-time). |
+| Physical pixel centres or areas observed during exposure | [Locate centres or footprints](#compare-ground-coverage) with `sights`. |
+| Area observed by both bands | [Compare footprint unions](#compare-ground-coverage) with `compare_footprints`. |
+| Measurements on a map or another image | [Choose a resampling method](#transfer-measurements-to-a-grid). |
 
-## Trace dated optical rays
+## Build a platform trajectory
 
-**Example: locate a nadir view.** The instrument is 500 km above the WGS84 equator at zero longitude. In the International Terrestrial Reference Frame (ITRF), the direction towards the ground is negative x. Reversing the direction gives a miss.
+For geolocation, supply a function that returns the platform position and velocity at the requested times. Both propagators below provide this function. Run the Python blocks in order in the [workspace environment](../../DEVELOPMENT.md#environment). The first block needs no external files. The later blocks use Earth orientation data to locate the ray on Earth.
+
+### Local orbital elements
+
+**Example: propagate a two-line element set (TLE) with SGP4.** This synthetic TLE defines the orbit at 2026-01-01 00:00:00 UTC. Use that epoch as the origin of a 10 s acquisition. The three sample times are elapsed SI seconds from the epoch.
 
 ```python
 import numpy as np
-from orsia_foundations.radiometry import PupilRay
-from orsia_geometry.geolocation.rays import pupil_ground_contact
-from orsia_geometry.geolocation.status import GeolocationStatus
+from orsia_data.products.orbits import parse_orbital_elements
+from orsia_foundations.time import TimeInterval
+from orsia_geometry.orbit.propagation.sgp4 import SGP4Propagator
 
-origin = np.array([6878137, 0, 0], dtype=np.float64)
-for sign in (-1, 1):
-    ray = PupilRay(origin, np.array([sign, 0, 0], dtype=np.float64), "ITRF")
-    hit = pupil_ground_contact(ray, surface="ellipsoid")
-    print(GeolocationStatus(hit.status.item()).name, hit.ground_llh)
-# OK [0. 0. 0.]
-# MISS [nan nan nan]
+tle = b"""1 25544U 98067A   26001.00000000  .00000000  00000-0  00000-0 0  9999
+2 25544  51.6000  10.0000 0001000  20.0000  30.0000 15.50000000123457"""
+(elements,) = parse_orbital_elements(tle, format="tle")
+validity = TimeInterval(elements.epoch, 0, 10)
+trajectory = SGP4Propagator(elements, validity)
+
+times_s = np.array([4, 5, 6], dtype=np.float64)
+states = trajectory(times_s)
+print(states.frame, states.positions_m[1].round(), states.velocities_m_s[1].round(1))
 ```
 
-The result gives latitude and longitude in radians and ellipsoidal height in metres. Check `status` before reading the coordinates. `MISS` means the ray does not meet the surface. `INDETERMINATE` means the intersection could not be resolved. Missing terrain never triggers a fallback to the ellipsoid.
+At 5 s, the position is approximately `(3710206, 3948947, 4090871)` m and the velocity is `(-6336.8, 1968.5, 3836.9)` m/s in the True Equator, Mean Equinox (TEME) frame. Each array has one `(x, y, z)` row per requested time. Pass **`trajectory`** to `Platform`. The three rows in `states` alone cannot supply the intermediate times a scan can request.
 
-For directions in the optical frame, import `rays_to_ground` from `orsia_geometry.geolocation.rays`. Supply `directions_i` as `float64` unit vectors of shape `(..., 3)` pointing towards the scene. Set `pose_model` and `surface` for the whole batch. For `times_s`, supply one time or an array broadcastable to the leading axes. Times are elapsed SI seconds from the UTC pose epoch and must lie in its closed validity interval. Geometry places the origin and direction in ITRF at each time and traces the nearest nonnegative contact.
+For a file containing one TLE, use `(elements,) = read_orbital_elements(path, format="tle")` from `orsia_data.products.orbits`. Preserve the fixed columns and checksums. For a catalogue, [select one record by object and epoch](../orsia-data/README.md#orbital-elements). The `validity` interval sets the times you can request. Assess separately whether the [element epoch](reference.md#local-orbital-elements) is close enough to the acquisition for your accuracy needs.
 
-For native read placement, use `sights.locate_centers` with physical pixel addresses, a viewing provider, the camera’s `PoseTrack`, and `terrain.Terrain`. Its ground positions have explicit x/y units and vertical datum; a known horizontal hit may lack altitude. `sights.locate_footprints` traces angular rings over the supplied half-open optical windows. It preserves disjoint contours, distinguishes no opening from an unresolved contour, and rejects a union with holes rather than filling it. Compare the sampled contours after refining the angular and temporal steps when area accuracy matters.
+## Choose platform pointing
+
+[`Platform`](reference.md#optical-pose) combines a trajectory and **one** source of orientation. Express times in elapsed SI seconds from the same UTC epoch, within the closed validity interval of the pose.
+
+- **Recorded attitude:** pass `attitude=` with a function that returns a rotation from platform axes to the trajectory frame at each requested time. Interpolate the attitude to the exposure times if necessary.
+- **Simulated pointing:** pass `pointing=` with one of the following laws from `orsia_geometry.geolocation.pointing`.
+
+| Objective | Law | Target of the platform +Z axis |
+| --- | --- | --- |
+| Follow the ground track | `Nadir()` | The foot of the WGS84 ellipsoid normal through the current platform position. |
+| Track a fixed site | `StareAt(site_itrf_m)` | A fixed position in the International Terrestrial Reference Frame (ITRF), in metres. |
+| Slow the motion of the target along the track | `AlongTrackScan(speed_ratio, reference_time_s)` | The nadir point at a rescaled time. |
+
+At exposure time `t`, the scan targets the nadir point at `r + speed_ratio * (t - r)`, where `r` is the reference time within `validity`. The platform stays at its position at `t`. Choose `speed_ratio` between `0` (hold the reference point fixed) and `1` (follow the current nadir), inclusive.
+
+![For an exposure after the reference time, all three choices of platform +Z start at the same position. An intermediate speed ratio aims between the reference and current nadir points along the track.](diagrams/along-track-scan.svg)
+
+SGP4 needs no Earth orientation parameters (EOP) to produce TEME states. The platform needs them to convert those states to ITRF for pointing. This example requires observations over the whole acquisition. Geometry can download missing data on first use. For an offline run, [prepare the files and disable downloads](reference.md#earth-orientation-data) before querying coverage.
+
+```python
+from orsia_geometry.geolocation.pointing import Nadir
+from orsia_geometry.geolocation.pose import OpticalMount, Platform
+from orsia_geometry.orbital_data import eop_coverage
+
+observed = eop_coverage(validity.epoch, allow_predictions=False)
+if not observed.contains(validity):
+    raise RuntimeError("Observed EOP required throughout the acquisition")
+
+platform = Platform(trajectory, pointing=Nadir())
+mount = OpticalMount(
+    offset_p_m=np.zeros(3, dtype=np.float64),
+    optical_to_platform=np.eye(3, dtype=np.float64),
+)
+pose = platform.optical_pose(mount)
+```
 
 ## Geolocation at a known exposure time
 
-Use the same `OpticalPoseModel` from `orsia_geometry.geolocation.pose` and a `DetectorProjection` from [your camera](../orsia-instrument/README.md#geolocate-detector-coordinates) for both mappings. The instrument supplies the exposure times and a nominal or calibrated mapping between continuous `(row, column)` coordinates and optical unit directions. `(0, 0)` is the centre of the first pixel. Supply exposure times in elapsed SI seconds from the pose model's UTC epoch. Finding the acquisition line or exposure time of a pushbroom ground point is a separate operation.
-
-Construct `OpticalPoseModel(validity, pose_at)` when the origin and rotation are already known in ITRF. The callback receives float64 elapsed times `(N,)` and returns origins `(N, 3)` in metres and proper optical-to-ITRF rotations `(N, 3, 3)`. To compose from a trajectory instead, use `OpticalPoseModel.from_platform` with a dated Cartesian trajectory, platform attitude and a fixed `OpticalMount`.
-
-Use `at(t_s)` for one pose or `evaluate(times_s)` for a batch. Both include the endpoints of `validity`. The model satisfies `orsia_foundations.pose.PoseTrack`, so the same instance can supply rays to a radiance field and poses to Geometry. Express directions in the [common optical axes](../orsia-foundations/README.md#optical-axes-and-pupil-pose) and use the pose for the corresponding camera mount.
-
-Import `detector_to_ground` and `ground_to_detector` from `orsia_geometry.geolocation.detector`. Use the same `surface` for both directions. Straight rays exclude atmospheric refraction.
-
-`detector_to_ground(pixels_rc, times_s, *, pose_model, detector, surface)` accepts detector coordinates with shape `(..., 2)`. Supply one time or an array broadcastable to the leading axes. It returns the same `GroundLocations` class as `rays_to_ground`, tracing only supported detector coordinates. Unsupported pixels give `OUT_OF_FIELD`.
-
-`ground_to_detector(latitude_rad, longitude_rad, times_s, *, pose_model, detector, surface)` broadcasts angles and times to a common shape. It finds target heights on the selected surface, converts the targets to ITRF, and projects their optical directions to continuous `(row, column)` coordinates while testing visibility. It returns `DetectorLocations` with `status` on the broadcast axes and `pixels_rc` on the same axes plus a final coordinate axis of length two. `OUT_OF_FIELD` marks an unsupported direction, `OCCLUDED` marks a blocked view, and `INDETERMINATE` marks an unresolved target height, direction or visibility.
-
-Both functions preserve sample order and return `float64` coordinates. Coordinates are NaN wherever the status is not `OK`. A single pixel with shape `(2,)`, or a single ground point given by scalar angles and time, uses the same functions. The returned status is a zero-dimensional array, and the coordinate array has shape `(3,)` or `(2,)`, respectively.
-
-## Invert the physical pushbroom model
-
-`solve_scan_plane_crossing` from `orsia_geometry.geolocation.pushbroom` takes broadcastable WGS84 ground angles in radians, the pose, detector and surface, a fixed physical detector row and its optical-frame unit plane normal, and `scan_interval: TimeInterval`. It must have positive duration and lie within the closed pose validity at the same epoch. Select a single sweep in which the signed projection of the unit target look direction onto the plane normal is continuous and strictly monotone for each target. Multiple crossings and nonplanar rows are outside this model.
-
-The search checks the scan endpoints and refines a bracketed crossing. It verifies visibility and the projected row at the candidate time. If the crossing is nearly tangent, the time can be poorly constrained even for a small projection error.
-
-For broadcast shape `S`, the solver returns `ScanPlaneCrossings` with `status` and float64 `times_s` of shape `S`, and continuous float64 `pixels_rc` of shape `S + (2,)`. `OUT_OF_FIELD` covers no crossing or a detector rejection; `OCCLUDED` covers a blocked view. `INDETERMINATE` also covers missing height, unresolved visibility or row disagreement. The solver uses no native line timing table or crop. Use it for physical prediction and comparison with independently geolocated data. `resample_geolocated_image` uses only the supplied coordinate table.
-
-Use `solve_scan_plane_crossing_at_column` with a wavelength-bound slit projection and a fixed detector column. It applies the same crossing, visibility and detector tolerances to the column and returns the continuous detector row.
-
-## Regrid a geolocated image
-
-**Example: estimate reflectance midway between four centres.** The source product gives geographic coordinates for each centre. The target is a one-cell raster in degrees, centred at 2° E, 45° N. Convert the source angles to radians for `GeolocatedImage2D`.
-
-![Four source centres with reflectances 0.1, 0.2, 0.3 and 0.4 surround the target centre. Each contributes one quarter of the interpolated result, 0.25.](centre-sampling.svg)
+The pupil coincides with the platform origin and the optical axes align with the platform axes. The optical +Z ray therefore points at nadir. Trace this ray at the three times defined above. Each row of `directions_i` is a unit vector in optical axes.
 
 ```python
-import numpy as np
-from orsia_geometry.remap.grids.affine import RasterGrid
-from orsia_geometry.remap.image.geolocated import GeolocatedImage2D
-from orsia_geometry.remap.image.resampling import resample_geolocated_image
-from orsia_geometry.remap.status import RemapStatus
+from orsia_geometry.geolocation.rays import rays_to_ground
+from orsia_geometry.geolocation.status import GeolocationStatus
 
-values = np.array([[0.1, 0.2], [0.3, 0.4]], dtype=np.float64)
-lat = np.array([[45.01, 45.01], [44.99, 44.99]], dtype=np.float64)
-lon = np.array([[1.99, 2.01], [1.99, 2.01]], dtype=np.float64)
-image = GeolocatedImage2D(
-    values=values, valid=np.isfinite(values), quantity="reflectance", unit="1",
-    latitude_rad=np.deg2rad(lat), longitude_rad=np.deg2rad(lon),
-    geolocation_valid=np.isfinite(lat) & np.isfinite(lon),
-)
-target = RasterGrid("EPSG:4326", (0.02, 0, 1.99, 0, -0.02, 45.01), (1, 1))
-result = resample_geolocated_image(image, target, method="bilinear")
-assert result.status[0, 0] == RemapStatus.OK
-np.testing.assert_allclose(result.values, [[0.25]])
+direction_i = np.array([0, 0, 1], dtype=np.float64)
+directions_i = np.broadcast_to(direction_i, (times_s.size, 3))
+hit = rays_to_ground(directions_i, times_s, pose_model=pose, surface="ellipsoid")
+assert np.all(hit.status == GeolocationStatus.OK)
+print(hit.ground_llh[1])  # Latitude and longitude in radians, height in metres at 5 s
 ```
 
-Keep `valid` for measured values separate from `geolocation_valid` for positions. A pixel with a known location can still have an unusable measurement. A `GeolocatedImage3D` also requires a vertical reference and finite altitudes at valid locations. Regridding uses only the horizontal coordinates.
+Check the status before using `ground_llh`. `MISS` means the ray misses the surface and `INDETERMINATE` means Geometry could not resolve the contact. An `OK` result gives the first contact, which can lie in front of the intended site. For a detector coordinate, `detector_to_ground` first requests a direction from the supplied projection. It marks unsupported coordinates `OUT_OF_FIELD`. See [the mounted camera example](../orsia-instrument/README.md#point-a-pixel-at-a-site) to trace an off-centre pixel.
 
-`RasterGrid` takes a horizontal coordinate reference system (CRS), a corner transform `(a, b, c, d, e, f)` and a shape `(rows, columns)`. For centre coordinates, add 0.5 to both indices before applying `x = a * column + b * row + c` and `y = d * column + e * row + f`. Use x/y order in the CRS units.
+## Measure ground travel
 
-Bilinear interpolation requires all neighbours with nonzero weights to be valid. Nearest sampling selects one native centre, rounding ties towards the larger row or column. Neither method extrapolates across a geolocation gap or averages over area. Use `with_stencils=True` to get the coefficients alongside the raster.
+Use `ground_travel_clock` and `projected_separation_m` from [`orsia_geometry.geolocation.travel`](src/orsia_geometry/geolocation/travel.py) with an ITRF `PoseTrack`. Each direction is a `float64` unit vector of shape `(3,)` in optical axes. Both operations use the WGS84 ellipsoid without relief. They raise `ValueError` for unsupported times, invalid directions, a pupil on or below the ellipsoid or a required ray that misses it.
 
-`resample_geolocated_image` and `grid_by_footprint_overlap` return read-only `values` and `status` arrays with `grid.shape` in `(row, column)` order. The raster stores each final value in the source dtype, float32 or float64. To obtain a float64 raster from float32 values, convert the source values to float64 before remapping. `RemapStatus.OK` marks a finite value; all other codes have `NaN`. `RemapStatus` and `GeolocationStatus` are separate enums.
+![When one ground contact reverses direction, the clock counts both legs of the trip. For two simultaneous contacts, separation is the length of the straight chord between them.](diagrams/ground-distances.svg)
 
-For built-in image methods, `OUT_OF_FIELD` marks no matching source position, including a geolocation gap; `AMBIGUOUS` marks several matching native positions; `INDETERMINATE` marks a coordinate-local CRS transformation failure or an exact polar target; `INVALID_SAMPLE` marks an invalid required neighbour. When the best CRS transformation requires an unavailable PROJ grid, resampling raises `ValueError` with the PROJ diagnostic. With `with_stencils=True`, both built-in methods also return `ImageStencils`. Use `contributors(row, column)` to read the nonzero coefficients actually applied, indexed in native C order. Failed targets have no terms. Image terms have no overlap area.
-
-### Interpret resampling status codes
-
-Choose the enum that belongs to the function that produced the status. The same integer can mean different things in the two modules.
-
-| Module | Operations | Status enum | Array dtype | Code `2` |
-| --- | --- | --- | --- | --- |
-| `orsia_geometry.remap` | `resample_geolocated_image`, `sample_on_reference`, `grid_by_footprint_overlap` | `remap.status.RemapStatus` | `int8` | `INVALID_SAMPLE` |
-| `orsia_geometry.sampling` | `positions_between_grids`, `resample` with `Bilinear`, `Nearest` or `AreaOverlap` | `sampling.SamplingStatus` | `uint8` | `SOURCE_GAP` |
-
-Call `interpolator.prepare(values, admit=mask)` with the source values and a Boolean mask of the same shape. For `AreaOverlap`, also pass a `RasterGrid` as `target_grid` to `prepare` unless you configured explicit `target_cells`.
-
-Pass the prepared interpolator to `sampling.resample` to get a matrix of values and a flat status vector in C order. Reshape the vector to the matrix shape before indexing it by row and column.
-
-## Sample using a reference-to-source pixel map
-
-After [registration](../orsia-registration/README.md), import `sample_on_reference` from `orsia_geometry.remap.image.resampling`. Call `sample_on_reference(values, valid, source_rc)` with a map from reference pixels to fractional native `(row, column)` positions. Supply `source_rc` of shape `(R, C, 2)` in reference order, with integers addressing native centres. No CRS transformation or inverse map is needed. The function accepts `method="bilinear"` or `method="nearest"` with the same value rules as above, and can retain the exact terms with `with_stencils=True`. `ImageSamples` holds the reference-shaped values and statuses, with `INDETERMINATE` for nonfinite positions and `OUT_OF_FIELD` for finite positions outside the native centre rectangle.
-
-For an explicit target frame, pass an `orsia_geometry.sampling.TargetToSourceMap` to `Bilinear(mapping)` or `Nearest(mapping)`. After preparation, `evaluate` samples target row slices and `coefficients` returns the corresponding nonzero weights as float64 CSR rows. An unadmitted pixel required by a stencil makes the target unavailable; the operation does not substitute neighbours or renormalize the remaining weights.
-
-`orsia_geometry.grids.CenterGrid` stores WGS84 latitude and longitude in degrees. `CenterGrid.from_raster` transforms affine half-pixel centres. `positions_between_grids` inverts the native mesh in a caller-selected horizontal CRS and returns the map and the source geometry mask. Geometry and radiometric admission remain separate. With incomplete source geometry, an unmatched target gives `SOURCE_GAP` because the known mesh cannot establish that the target is outside the full source domain.
-
-## Aggregate by footprint overlap
-
-**Example: average two reads over one 10 m by 10 m cell.** The first footprint covers 25 m² and the second covers the remaining 75 m². Both polygons use east and north in metres relative to the same WGS84 origin.
+**One direction over time.** Prepare the trace once for a closed interval of finite positive duration within the pose validity at the same UTC epoch. The clock copies the direction. Keep the pose track stable because the clock evaluates it again between samples.
 
 ```python
-import numpy as np
-from shapely.geometry import box
-from orsia_geometry.earth.footprints import FootprintSupport
-from orsia_geometry.remap.footprints.gridding import ValuesWithFootprints, grid_by_footprint_overlap
-from orsia_geometry.remap.grids.rectilinear import LocalRectilinearGrid
+from orsia_geometry.geolocation.travel import ground_travel_clock
 
-edges = np.array([0, 10], dtype=np.float64)
-grid = LocalRectilinearGrid((0.0, 0.0), edges, edges)
-footprints = (box(0, 0, 2.5, 10), box(2.5, 0, 10, 10))
-radiances = np.array([0.02, 0.04], dtype=np.float64)
-valid = np.isfinite(radiances)
-source = ValuesWithFootprints(
-    quantity="spectral radiance",
-    unit="W m^-2 sr^-1 nm^-1",
-    values=radiances,
-    valid=valid,
-    support=FootprintSupport(grid.origin_rad, footprints),
-)
-field = grid_by_footprint_overlap(source, grid)
-np.testing.assert_allclose(field.values, [[0.035]])
+arrival = ground_travel_clock(pose, direction_i, validity)
+print(arrival(50.0), arrival(100.0))
 ```
 
-The mean is `0.25 * 0.02 + 0.75 * 0.04`. If footprints overlap each other, each intersection still contributes to the mean. For coverage, count the shared area only once.
+`arrival(distance_m)` returns the first time in elapsed SI seconds from the epoch when cumulative travel reaches the requested distance. Both distances count from the start, including travel after a reversal. Zero returns the start. An unreachable distance returns positive infinity. Negative or nonfinite distances raise `ValueError`, as does preparing a trace with total travel of 10 nm or less.
 
-By default, the raw weight of a valid source value is the positive area where its footprint intersects the target cell. Pass `weight=` to replace each raw weight. The callback receives `(row, column, source_index, overlap_m2)` in increasing source index order within each cell. It must return a finite nonnegative number. Zero excludes that source value. Geometry divides each retained weight by the sum of retained weights and computes the resulting weighted mean. This mean does not guarantee conservation of a spatial integral.
+**Two directions at one time.** `projected_separation_m(pose, left_i, right_i, time_s)` returns the straight-line distance in metres between the two contacts in ITRF. The [scan planner](../orsia-instrument/README.md#plan-a-scan) can use this distance as the next step and ask the same clock for the new cumulative distance.
 
-| Code | `RemapStatus` | Meaning for footprint overlap |
-| --- | --- | --- |
-| 0 | `OK` | A value was calculated; the cell can be partially covered. |
-| 1 | `NO_COVERAGE` | No source footprint overlaps the cell with positive area. |
-| 2 | `INVALID_SAMPLE` | All source values with positive overlap are invalid. |
-| 3 | `ZERO_WEIGHT` | Every valid source value with positive overlap has zero weight. |
+**Numerical limits.** The clock starts with zero travel. For each segment it measures the ITRF chord between the contacts at both ends. The excess is the sum of the two half chords through the midpoint minus the full chord. While a distinct midpoint exists, the clock bisects the segment if its duration exceeds the smaller of 50 ms and one sixteenth of the interval, or if the excess exceeds the larger of 10 nm and `1e-10` times the chord length. Each accepted segment adds `chord + 4 * excess / 3` to the cumulative distance.
 
-`grid_by_footprint_overlap` skips footprint unions by default. With `with_stencils=True`, it returns `CellStencils` on the same grid. `covered_area_m2` is the area of the union of the retained intersections inside the cell. It is zero when no source value contributes. `contributors(row, column)` returns `IndexedContribution` records with the applied coefficients, individual overlap areas and flat `source_index` values in increasing C order. Use `np.unravel_index(source_index, stencils.source_shape)` to recover native image coordinates.
+The clock finds the first sample at or above the target minus 10 nm. If there is no such sample, the target is unreachable. If the sample is within 10 nm of the target, the clock returns its time. Otherwise Brent’s method searches the preceding segment with an absolute time tolerance of `1e-13` s. The distance at a trial time is the cumulative distance at the left endpoint plus the partial chord from that endpoint and the segment correction scaled by `(partial chord / full chord) ** 3`. The pose must vary smoothly enough for the samples to resolve changes of direction. These numerical tolerances do not specify physical pointing accuracy.
 
-`sampling.AreaOverlap` remaps intensive values between nominal `RasterGrid` cells or explicit `footprints.PixelFootprints` in C-order image placement. Pairwise intersection areas set the weights; the union of those intersections measures coverage. A missing admitted footprint can leave a calculable mean with unknown total coverage. Use `compare_footprints` to compare two unions without constructing a raster. Both operations measure planar areas in a caller-selected projected metre CRS. Supply contours within a continuous projection chart.
+## Numerical propagation
 
-For two bands with known, positive union areas, `fractions_a_b` gives the common area divided by each band's union area in input order. Different pairs can overlap on different parts of a ground line. To measure [coverage in all eight bands](../orsia-instrument/selection.md#check-coverage-of-a-ground-line), the Toulouse example intersects the eight band unions with a fixed target in the local east–north plane. The denominator is the area of that target.
+**Example: simulate a different orbit with an inclination of 98°.** Reuse the acquisition interval and mount above. Start from osculating elements in the Geocentric Celestial Reference System (GCRS). The TLE contains mean elements specific to SGP4, so copying its fields into `OsculatingElements` would change their meaning.
+
+Numerical propagation also needs the [JPL DE440 ephemeris](reference.md#earth-orientation-data). The integrator evaluates Earth orientation beyond the acquisition interval. Check the expanded interval against the same observations, then integrate over the original `validity`.
+
+```python
+from orsia_geometry.orbit.elements import OsculatingElements
+from orsia_geometry.orbit.propagation.numerical import NumericalPropagator
+
+orbit = OsculatingElements(
+    semimajor_axis_m=7_000_000, eccentricity=0.001, inclination_rad=np.deg2rad(98),
+    raan_rad=0.0, argument_of_periapsis_rad=0.0, true_anomaly_rad=0.0,
+)
+initial = orbit.to_state(validity.epoch, validity.start_s)
+required = NumericalPropagator.required_eop_interval(validity)
+if not observed.contains(required):
+    raise RuntimeError("Observed EOP required throughout the expanded interval")
+numerical = NumericalPropagator(initial, validity)
+print(numerical(times_s).positions_m[1])  # GCRS position at 5 s
+
+numerical_platform = Platform(numerical, pointing=Nadir())
+numerical_pose = numerical_platform.optical_pose(mount)
+```
+
+`NumericalPropagator` integrates the orbit once. Each call then interpolates the position and velocity on that arc. If you already have a GCRS position and velocity at the start of the interval, pass them as a single `CartesianStates` row in `initial`. For a series of GCRS samples, use [an interpolated ephemeris](reference.md#trajectories-and-dated-frames).
 
 ## Read a local Copernicus DEM tile
 
-For a local digital elevation model (DEM), [select a window with Orsia Data](../orsia-data/README.md#terrain-heights). Use `orsia-data[terrain]` with a single-band `float32` GLO-30 or GLO-90 GeoTIFF, WGS84 point samples and heights in metres.
+Use `surface="ellipsoid"` for zero ellipsoidal height or a `TerrainSurface` for relief. For a Copernicus digital elevation model (DEM), [read the tile and verify its vertical reference](reference.md#read-a-local-copernicus-dem-tile). **Convert heights from the EGM2008 geoid to ellipsoidal heights** before building the surface. The reader does not apply this correction. Missing terrain never triggers a fallback to the ellipsoid.
 
-`open_copernicus_dem` reports the grid, no-data code and any missing vertical reference. Reading requires EGM2008 height (EPSG:3855). If the tile omits the vertical CRS, verify the [product's vertical reference](https://docs.sentinel-hub.com/api/latest/data/dem/) and metre units before passing `vertical_reference="EGM2008"`. Missing confirmation, conflicting codes or unsupported georeferencing raise `ValueError`. `TerrainTile.vertical_reference` records the geoid. Before using these heights in ray intersection, apply a documented conversion to the required ellipsoidal heights. The reader does not apply a geoid correction.
+## Find a detector coordinate or crossing time
 
-### Elevation grid and visibility
+Combine the pose and surface above with a [detector projection](../orsia-instrument/README.md#geolocate-detector-coordinates). Supply the site's WGS84 latitude and longitude in radians.
 
-Import `ElevationGrid` and `TerrainSurface` from `orsia_geometry.earth.terrain`. `ElevationGrid(latitudes_rad, longitudes_rad, heights_m, *, height_ceiling_m)` takes WGS84 geodetic sample axes and ellipsoidal heights in metres, in `(latitude, longitude)` order. Both axes increase; latitude excludes the poles and longitude may use an unwrapped chart across the antimeridian. The grid snapshots its inputs in `float64`. Convert projected coordinates, orthometric heights and nodata sentinels before constructing the grid.
+- **Known time:** `ground_to_detector` returns continuous `(row, column)` coordinates at that instant. Check the status for a blocked view (`OCCLUDED`) or a direction outside the field (`OUT_OF_FIELD`). See [detector mappings](reference.md#geolocation-at-a-known-exposure-time).
+- **Unknown time:** for a pushbroom detector, `solve_scan_plane_crossing` finds when the site crosses a fixed physical row and returns the time and detector coordinates. Choose a single sweep with a continuous, strictly monotone crossing function. For a fixed slit column, use [the column solver](reference.md#invert-the-physical-pushbroom-model) with a wavelength-specific projection.
 
-Choose bilinear interpolation when each required cell has four valid corners. Quadratic and cubic interpolation require complete grids with at least three or four points per axis respectively. Splines can overshoot the sampled heights. Check that the chosen model resolves features that could block a view.
+## Compare ground coverage
 
-Supply an independently justified `height_ceiling_m` for all terrain the sight line could meet, including grid gaps and terrain outside the grid. The ceiling lets the search exclude high portions of the ray without DEM coverage; the maximum of observed samples alone does not bound missing terrain. For bilinear interpolation, the surface uses the grid ceiling. For either spline, the surface ceiling is the larger of the grid ceiling and the largest spline coefficient. This bound can exceed the crest of the fitted surface. The optical origin must lie above the applicable ceiling and at a geocentric radius from 6 million to 1 billion metres. Supported elevations and ceilings are within ±100 km.
+Even when the nominal ray stays on the site, the pixel accepts a range of directions. Its footprint is the area those directions cover during the exposure. To include the effect of platform jitter on the footprint, use the [realized pose of the mounted camera](../orsia-instrument/README.md#share-platform-jitter-between-instruments) at each sampling time.
 
-`TerrainSurface` reports an unresolved contact if it cannot establish the first hit. A resolved position uses a bracket at most 1 cm wide along the ray. Actual geolocation accuracy also depends on terrain, timing, trajectory, attitude and calibration.
+Use `orsia_geometry.sights` with physical pixel addresses, a viewing provider, the camera pose and a terrain model. `terrain.Wgs84Terrain("ellipsoid")` adapts the example surface to this interface.
 
-## Trace solar reflection paths in a local scene
+- `locate_centers` traces the central direction at one supplied time per pixel. With `Wgs84Terrain`, the horizontal coordinates are **longitude, latitude in degrees**.
+- `locate_footprints` samples the pixel boundary while the shutter is open and takes the union of the resulting patches for each read. Refine the time and angular steps to check how the areas change. See [physical pixel inputs and footprint status](reference.md#physical-pixels-and-footprints).
 
-In `orsia_geometry.geolocation.paths`, `flat_reflection_paths` uses a plane at the first atmospheric interface. For a varying surface, construct `LocalTerrain` from increasing Cartesian node axes and heights in metres on the `(y, x)` grid. Each rectangle is split on the low-x/low-y to high-x/high-y diagonal. A triangle with a missing vertex does not specify terrain. Supply a ceiling that bounds terrain even in gaps and outside the grid. The atmospheric interfaces enclose the known elevations and extend above this ceiling. `LocalSceneFrame` transforms the ITRF pupil ray into the same Cartesian axes; it does not convert an elevation datum.
+For two bands, pass their `PixelFootprints` directly to `orsia_geometry.footprints.compare_footprints(a, b, area_crs=...)`. Choose a projected coordinate reference system (CRS) in metres that covers both sets of contours. The function takes the union of each band's footprints, then intersects the two unions. `common_m2` gives the shared area. `fractions_a_b` divides it by each band's area in turn. An unknown area is `None`.
 
-`terrain_reflection_paths` determines the first view contact and surface incidence, then tests solar visibility up to the terrain ceiling. Contact on a facet edge has no assigned normal. Unknown terrain in a relevant part of a ray produces an unknown status. The result distinguishes those outcomes from an established shadow or miss. Paths for an illuminated point are split at the supplied atmospheric and horizontal boundaries; an in-atmosphere pupil truncates the view path. Use the [Scene direct field](../orsia-scene/README.md#direct-solar-reflection-on-two-paths) to integrate extinction over the result.
+![Each band counts overlapping footprints once. The dark region shows the ground that belongs to both unions.](diagrams/band-coverage.svg)
 
-## Local orbital elements
+For more than two bands, different pairs can overlap in different places. The [eight-band example](../orsia-instrument/selection.md#check-coverage-of-a-ground-line) intersects all eight unions with the same target to measure the fraction of that target visible in every band.
 
-[Select one set of orbital elements](../orsia-data/README.md#orbital-elements) by object and epoch. Use `orsia-data[orbits]` for local OMM JSON or TLE files. The selection returns `SGP4MeanElements` in the True Equator, Mean Equinox (TEME) frame. SGP4-XP is unsupported. Check whether the element epoch is close enough to your exposure for the intended accuracy.
+## Transfer measurements to a grid
 
-## Trajectories and dated frames
+Choose the quantity you want at each target. Interpolation estimates a value at a point. Footprint overlap averages values over the observed parts of a cell.
 
-For propagation, import `SGP4Propagator` from `orsia_geometry.orbit.propagation.sgp4` or `NumericalPropagator` from `orsia_geometry.orbit.propagation.numerical`. For a known trajectory use `Ephemeris` from `orsia_geometry.orbit.ephemeris`. Numerical propagation and interpolation use the Geocentric Celestial Reference System (GCRS).
+| Target | Calculation | Worked result |
+| --- | --- | --- |
+| Cell centre midway between four source centres | Equal bilinear weights on reflectances 0.1, 0.2, 0.3 and 0.4 | [Reflectance 0.25](reference.md#regrid-a-geolocated-image) |
+| 10 m by 10 m cell covered by two reads | Weight radiances 0.02 and 0.04 by their respective overlaps of 25 and 75 m² | [Spectral radiance 0.035 W m⁻² sr⁻¹ nm⁻¹](reference.md#aggregate-by-footprint-overlap) |
 
-Use `orsia_foundations.time.TimeInterval` for a closed validity interval in SI seconds elapsed from a UTC epoch. `CartesianStates` records an epoch, one geocentric frame, and read-only float64 snapshots: times `(N,)` and positions in metres and coordinate velocities in metres per second `(N, 3)`. A batch does not imply interpolation support.
+Use the functions in `orsia_geometry.remap` for a direct calculation. Use `orsia_geometry.sampling` to prepare an interpolator for a specific source and validity mask, then evaluate selected rows or inspect their weights.
 
-`SGP4Propagator(elements, validity)` produces native TEME states with WGS72 and AFSPC conventions. It does not use Earth orientation parameters (EOP). It preserves request order and repetitions and rejects requests outside `validity`.
+### Regrid a geolocated image
 
-`NumericalPropagator(initial_state, validity)` integrates one GCRS state at `validity.start_s` with the same UTC epoch as `validity`. `OsculatingElements.to_state(epoch, time_s)` can prepare the initial state. The interval must have a finite positive duration and its endpoints must be distinct at the engine's microsecond resolution. Calling the propagator with a float64 time vector interpolates the retained arc in GCRS. It accepts both endpoints, preserves order and repetitions, and returns an empty state batch for an empty request. It does not extrapolate or consult EOPs again.
+If each source pixel has a latitude and longitude, use `resample_geolocated_image` with a target `RasterGrid`. Choose `nearest` to retain one source value or `bilinear` to interpolate between centres. Keep measurement validity separate from geolocation validity. Neither method fills gaps in the geolocation.
 
-The force model uses EGM96 with `gravity_degree=4` by default and `gravity_order` equal to the degree if omitted. The supported range is `0 <= order <= degree <= 70`. `use_sun_gravity` and `use_moon_gravity` are independently enabled by default. The model excludes drag, radiation pressure, tides and relativity. `abs_error=1e-6` applies to each component in metres or metres per second, and `rel_error=1e-12` is dimensionless. These are local integrator tolerances, not physical accuracy guarantees. Invalid inputs raise `ValueError`; unavailable required data and engine failures raise `RuntimeError`.
+![At the midpoint between four source centres, bilinear interpolation gives each reflectance equal weight. The target reflectance is 0.25.](centre-sampling.svg)
 
-`Ephemeris(samples)` interpolates a single GCRS arc with at least two strictly increasing samples. Cubic Hermite interpolation uses sampled positions and velocities and returns velocity as the derivative of position. It reproduces the nodes, including both endpoints, and does not extrapolate. The caller chooses node spacing for the intended accuracy and keeps distinct arcs separate.
+### Sample using a reference-to-source pixel map
 
-`frame_rotations` and `transform_rays` use SatKit rotations between GCRS, TEME and ITRF at the requested dates. Geometry's `GCRS` maps to SatKit's `GCRF` axes. `transform_states` delegates velocity to SatKit, which includes the Earth-spin term when converting to or from ITRF. The state transform does not use the full time derivative of the rotation. Identity transforms and direct terrestrial poses do not need EOP or load SatKit.
+After [registration](../orsia-registration/README.md), use `sample_on_reference` with the fractional source `(row, column)` for each reference pixel. For repeated sampling by row, prepare `sampling.Bilinear` or `sampling.Nearest` with a [target-to-source map](reference.md#sample-using-a-reference-to-source-pixel-map).
 
-### Earth orientation data
+### Aggregate by footprint overlap
 
-SatKit loads IERS Bulletin A data from `finals2000A.all` on first use and shares the loaded table across the process. Of the readable copies in `satkit.utils.data_search_dirs()`, it selects the one with the most recent observed row. If there is no local copy, it attempts a download unless `SATKIT_OFFLINE=1` is set. `satkit.utils.update_datafiles()` refreshes the auxiliary files and reloads the EOP table after a successful EOP refresh. `SATKIT_DATA` sets the download directory and adds it to the search path.
+For local east and north polygons in metres, use `grid_by_footprint_overlap` with `FootprintSupport`. For `PixelFootprints` from `locate_footprints`, [place the reads in image order and set `shape_rc`](reference.md#physical-pixels-and-footprints) before preparing `sampling.AreaOverlap`.
 
-**Before constructing `NumericalPropagator`**, call `NumericalPropagator.required_eop_interval(validity)` and compare the result with the active table's coverage and the application's acceptance policy. This method reads no data and returns `[start_s - 240, stop_s + 7560]` in seconds from the same UTC epoch. The conservative margin covers SatKit's frame precomputations for RKV98. For example, an observed-only study must have observed coverage through the end of the expanded interval, not just the end of `validity`.
+Each valid read contributes to the default mean in proportion to its overlap with the cell. Coverage counts the same ground area only once, even if several reads cover it. A cell can have a mean with only partial coverage. Check [coverage and weights](reference.md#aggregate-by-footprint-overlap) and use the [status enum for the selected method](reference.md#interpret-resampling-status-codes).
 
-If the policy accepts the interval, construct the propagator with the **original** `validity`. Geometry checks availability through the final table row before integrating, but does not choose the table or decide whether to accept predicted EOPs. Provision SatKit's auxiliary files as well, including JPL DE440 even when both third-body forces are off. For a reproducible batch, select and verify one immutable EOP copy before the first call that can load it, keep that copy visible throughout the batch and do not refresh it in the calculation process. `SATKIT_DATA` does not hide copies in other search directories.
+![Two reads cover 25 and 75 square metres of a 100 square metre cell. The second read has three times the weight of the first, giving a mean spectral radiance of 0.035 W m⁻² sr⁻¹ nm⁻¹.](diagrams/area-sampling.svg)
 
-Check dated frame transformations separately, at the dates they actually evaluate. SatKit uses zero EOP before the table or when no table is loaded and holds the last row constant after the table ends. Use `satkit.frametransform.eop_coverage()` or `satkit.frametransform.eop_status(instant)` to enforce the application's coverage policy instead of relying on these fallbacks. Geometry has no per-call EOP table or prediction policy.
-
-[Run the examples from source](../../DEVELOPMENT.md#environment) · [Orsia libraries](../../README.md#libraries)
+[Geometry reference](reference.md) · [Solar reflection paths for Scene](reference.md#trace-solar-reflection-paths-in-a-local-scene) · [Orsia libraries](../../README.md#libraries)

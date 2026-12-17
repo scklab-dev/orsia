@@ -26,7 +26,7 @@ from orsia_geometry.geolocation.detector import (
     detector_to_ground,
     ground_to_detector,
 )
-from orsia_geometry.geolocation.pose import OpticalMount, OpticalPoseModel
+from orsia_geometry.geolocation.pose import OpticalMount, OpticalPoseModel, Platform
 from orsia_geometry.geolocation.rays import GroundLocations, rays_to_ground
 from orsia_geometry.geolocation.status import GeolocationStatus
 
@@ -103,18 +103,19 @@ def _geometry(monkeypatch, origin, dates=None):
     offset = (13.0, 71.0, -41.0)
     # EARTH @ PLATFORM @ offset = (-41, 13, 71).
     reference = EARTH.T @ (origin - np.array([-41.0, 13.0, 71.0], dtype=np.float64))
-    return OpticalPoseModel.from_platform(
-        TimeInterval(EPOCH, 0, 4),
-        lambda t: CartesianStates(
+    return Platform(
+        validity=TimeInterval(EPOCH, 0, 4),
+        trajectory=lambda t: CartesianStates(
             EPOCH,
             "GCRS",
             t,
             np.broadcast_to(reference, (len(t), 3)),
             np.zeros((len(t), 3), dtype=np.float64),
         ),
-        lambda t: np.broadcast_to(PLATFORM, (len(t), 3, 3)),
-        OpticalMount(np.array(offset, dtype=np.float64), PLATFORM.T @ EARTH.T @ OPTICAL_TO_ITRF),
         frame="GCRS",
+        attitude=lambda t: np.broadcast_to(PLATFORM, (len(t), 3, 3)),
+    ).optical_pose(
+        OpticalMount(np.array(offset, dtype=np.float64), PLATFORM.T @ EARTH.T @ OPTICAL_TO_ITRF),
     )
 
 

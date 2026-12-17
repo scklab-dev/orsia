@@ -62,8 +62,8 @@ def frame_rotations(
     """Return source-to-target column-vector rotations (N, 3, 3) in query order.
 
     Times are elapsed SI seconds from `validity.epoch`. Identity and empty
-    requests need no backend. Other requests use SatKit's Earth orientation
-    data and its out-of-coverage fallback.
+    requests need no Earth orientation data. For other requests, check
+    `orsia_geometry.orbital_data.eop_coverage` to avoid fallback values.
 
     Returns:
         Owned float64 source-to-target rotations of shape (N, 3, 3).
@@ -91,9 +91,9 @@ def transform_states(
     to_frame: Frame,
     validity: TimeInterval,
 ) -> CartesianStates:
-    """Transform geocentric positions and velocities using SatKit's state transform.
+    """Transform geocentric positions and velocities at the state dates.
 
-    Input times must lie in the declared validity. SatKit includes the Earth-spin
+    Input times must lie in the declared validity. The transform includes the Earth-spin
     velocity term for transformations between ITRF and inertial frames. This is
     not a full time derivative of the rotation, and no shifted dates are sampled.
 
@@ -155,7 +155,7 @@ def transform_rays(
     Returns:
         Independent owned writable float64 origins in metres and unit directions,
         both (...,3) in to_frame. Scalar and empty leading axes are preserved.
-        Non-identity transformations use SatKit's Earth orientation data.
+        Non-identity transformations use Earth orientation data.
 
     Raises:
         ValueError: Ray shapes, finite values, direction norms, epoch, frames or

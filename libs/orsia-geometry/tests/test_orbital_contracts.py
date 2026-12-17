@@ -28,6 +28,7 @@ from orsia_geometry.orbit.elements import (
 from orsia_geometry.orbit.ephemeris import Ephemeris
 from orsia_geometry.orbit.propagation.numerical import NumericalPropagator
 from orsia_geometry.orbit.propagation.sgp4 import SGP4Propagator
+from orsia_geometry.orbital_data import configure_orbital_data, eop_coverage, update_orbital_data
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 VALIDITY = TimeInterval(EPOCH, 0, 3)
@@ -150,6 +151,38 @@ def test_rotations_use_elapsed_si_time_across_utc_leap_second():
     through_leap = frame_rotations(times([2, 3]), validity=TimeInterval(before, 0, 3))
     from_midnight = frame_rotations(times([0, 1]), validity=TimeInterval(epoch, 0, 1))
     np.testing.assert_array_equal(through_leap, from_midnight)
+
+
+def test_eop_coverage_distinguishes_observations_across_a_leap_second(monkeypatch):
+    epoch = datetime(2016, 12, 31, 23, 59, 59, tzinfo=UTC)
+    first = satkit.time.from_datetime(epoch)
+    observed = satkit.time.from_datetime(datetime(2017, 1, 1, tzinfo=UTC))
+    last = observed + satkit.duration(seconds=1)
+    monkeypatch.setattr(satkit.frametransform, "eop_coverage", lambda: (first, observed, last))
+    assert eop_coverage(epoch, allow_predictions=False) == TimeInterval(epoch, 0, 2)
+    assert eop_coverage(epoch, allow_predictions=True) == TimeInterval(epoch, 0, 3)
+    with pytest.raises(ValueError, match="boolean"):
+        eop_coverage(epoch, allow_predictions=cast(bool, "False"))
+    with pytest.raises(ValueError, match="UTC"):
+        eop_coverage(epoch.replace(tzinfo=None), allow_predictions=True)
+
+
+def test_orbital_data_offline_blocks_update(monkeypatch, tmp_path):
+    downloads = []
+    monkeypatch.setattr(satkit.utils, "update_datafiles", lambda: downloads.append(True))
+    previous = satkit.utils.is_offline()
+    try:
+        configure_orbital_data(offline=True)
+        with pytest.raises(RuntimeError, match="orbital data directory"):
+            configure_orbital_data(offline=False, directory=tmp_path / "absent")
+        with pytest.raises(RuntimeError, match="offline"):
+            update_orbital_data()
+        assert not downloads
+        configure_orbital_data(offline=False)
+        update_orbital_data()
+        assert downloads == [True]
+    finally:
+        configure_orbital_data(offline=previous)
 
 
 @pytest.fixture

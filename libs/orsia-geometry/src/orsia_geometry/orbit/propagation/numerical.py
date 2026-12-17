@@ -2,10 +2,10 @@
 
 from dataclasses import dataclass, field
 from math import isfinite
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from orsia_foundations.time import validate_times
-from orsia_geometry.orbit.propagation import satkit_backend
+from orsia_geometry.orbit.propagation.satkit_backend import integrate_arc, required_eop_interval
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,6 +29,7 @@ class NumericalPropagator:
     deciding whether to accept predicted values is the caller's responsibility.
     """
 
+    frame: ClassVar[Literal["GCRS"]] = "GCRS"
     validity: TimeInterval
     evaluate_arc: Callable[[NDArray[np.float64]], CartesianStates] = field(repr=False)
 
@@ -81,7 +82,7 @@ class NumericalPropagator:
         if not all(isfinite(value) and value > 0 for value in (abs_error, rel_error)):
             raise ValueError("integration tolerances must be finite and positive")
 
-        evaluate_arc = satkit_backend.integrate_arc(
+        evaluate_arc = integrate_arc(
             initial_state,
             validity,
             gravity_degree=gravity_degree,
@@ -106,7 +107,7 @@ class NumericalPropagator:
         Raises:
             ValueError: The arc duration is not finite and strictly positive.
         """
-        return satkit_backend.required_eop_interval(validity)
+        return required_eop_interval(validity)
 
     def __call__(self, times_s: NDArray[np.float64]) -> CartesianStates:
         """Interpolate GCRS states without re-integrating or consulting EOPs.

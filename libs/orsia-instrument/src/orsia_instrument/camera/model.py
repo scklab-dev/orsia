@@ -24,8 +24,10 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from orsia_foundations.pose import PoseTrack
+    from orsia_geometry.geolocation.pose import OpticalMount, Platform
 
     from ..acquisition.scheduling import ReadSchedule
+    from .mounted import MountedCamera
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -47,6 +49,20 @@ class GenericCamera[O: OpticalInstrument]:
 
     def __post_init__(self) -> None:
         self.instrument.validate_attachment(self.entrance, self.fpa)
+
+    def mount_on(self, platform: Platform, *, mount: OpticalMount) -> MountedCamera:
+        """Attach this camera to a moving platform.
+
+        Args:
+            platform: Shared trajectory and attitude, including any realized jitter.
+            mount: Fixed pupil position and optical axes in platform coordinates.
+        Returns:
+            A camera that uses this geometry for acquisition and geolocation.
+        """
+        # Keep Geometry out of the standalone camera import path.
+        from .mounted import MountedCamera
+
+        return MountedCamera(self, platform, mount)
 
     def acquisition(
         self,

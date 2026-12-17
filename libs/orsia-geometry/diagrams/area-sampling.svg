@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="243" viewBox="0 0 800 243" role="img" aria-labelledby="title desc">
+  <title id="title">Mean spectral radiance in a fully covered cell</title>
+  <desc id="desc">Two reads partition a 10 m square. The first covers 25 square metres and the second covers 75. Their spectral radiances of 0.02 and 0.04 have weights of one quarter and three quarters, respectively.</desc>
+  <rect width="800" height="243" rx="14" fill="#f2f7fa"/>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle" fill="#143752" font-size="17">
+    <text x="213" y="32" font-size="19" font-weight="bold">10 m by 10 m target cell</text>
+    <rect x="129" y="53" width="42" height="168" fill="#cce5f6"/>
+    <rect x="171" y="53" width="126" height="168" fill="#c0e8df"/>
+    <path d="M129 53 H297 V221 H129 Z M171 53 V221" fill="none" stroke="#143752" stroke-width="2"/>
+    <path d="M108 137 H150 M234 137 H318" stroke="#48647a" stroke-width="1.5"/>
+    <circle cx="150" cy="137" r="4" fill="#28638b"/>
+    <circle cx="234" cy="137" r="4" fill="#006f6b"/>
+    <g fill="#28638b">
+      <text x="61" y="122" font-size="18" font-weight="bold">Read 1</text>
+      <text x="61" y="146">25 m²</text>
+      <text x="61" y="170">0.02</text>
+    </g>
+    <g fill="#006f6b">
+      <text x="365" y="122" font-size="18" font-weight="bold">Read 2</text>
+      <text x="365" y="146">75 m²</text>
+      <text x="365" y="170">0.04</text>
+    </g>
+    <rect x="433" y="32" width="340" height="179" rx="10" fill="white" stroke="#91aec4"/>
+    <text x="603" y="66" font-size="20" font-weight="bold" fill="#006f6b">Mean spectral radiance</text>
+    <text x="603" y="104" font-size="19">0.25 × 0.02 + 0.75 × 0.04</text>
+    <text x="603" y="147" font-size="29" font-weight="bold" fill="#006f6b">0.035</text>
+    <text x="603" y="185">Radiance unit: W m⁻² sr⁻¹ nm⁻¹</text>
+  </g>
+</svg>

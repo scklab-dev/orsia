@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="266" viewBox="0 0 800 266" role="img" aria-labelledby="title desc">
+  <title id="title">Cumulative travel and simultaneous separation on WGS84</title>
+  <desc id="desc">Left: a ground contact goes out and returns along the same track. The arrows are offset to show both legs. Right: two rays from the same position at one time meet the ellipsoid at different points. The straight chord joins those contacts. Both views are schematic.</desc>
+  <rect width="800" height="266" rx="14" fill="#f2f7fa"/>
+  <path d="M400 18 V248" stroke="#b4cbd9" stroke-width="1.5"/>
+  <g stroke="#006f6b" fill="none" stroke-width="3.5">
+    <path d="M84 136 H315 M316 156 H85"/>
+  </g>
+  <path d="M306 129 l16 7 -16 7 Z M94 149 l-16 7 16 7 Z" fill="#006f6b"/>
+  <g fill="#143752">
+    <circle cx="66" cy="146" r="7"/>
+    <circle cx="334" cy="146" r="7"/>
+  </g>
+  <path d="M432 195 Q600 45 768 195 Z" fill="#dceaf3"/>
+  <path d="M432 195 Q600 45 768 195" stroke="#557a94" stroke-width="2" fill="none"/>
+  <path d="M488 153.33 L600 79 L712 153.33" stroke="#28638b" stroke-width="2.5" fill="none"/>
+  <circle cx="600" cy="79" r="6" fill="#143752"/>
+  <path d="M488 153.33 H712" stroke="#006f6b" stroke-width="4"/>
+  <g fill="#006f6b">
+    <circle cx="488" cy="153.33" r="7"/>
+    <circle cx="712" cy="153.33" r="7"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle" font-size="17" fill="#143752">
+    <g font-weight="bold" font-size="19">
+      <text x="200" y="31">One direction over time</text>
+      <text x="600" y="31">Two directions at one time</text>
+    </g>
+    <text x="200" y="55">ground_travel_clock</text>
+    <text x="600" y="55">projected_separation_m</text>
+    <text x="84" y="108">Start and end</text>
+    <text x="327" y="108">Reversal</text>
+    <text x="200" y="185" fill="#48647a">Same track in both directions</text>
+    <text x="480" y="121">Left ray</text>
+    <text x="720" y="121">Right ray</text>
+    <text x="600" y="181" fill="#006f6b" font-weight="bold">Chord</text>
+    <g font-size="18" font-weight="bold" fill="#006f6b">
+      <text x="200" y="222">Travel includes both legs.</text>
+      <text x="600" y="222">Separation is the chord length.</text>
+    </g>
+    <text x="200" y="247">Query a distance to get a time.</text>
+    <text x="600" y="247">Supply a time to get a distance.</text>
+  </g>
+</svg>

@@ -10,7 +10,11 @@ from orsia_foundations.curves import SpectralCurve
 from orsia_foundations.grid import SpectralCoordinate
 from orsia_foundations.radiometry import RadianceSegment, TabulatedRadianceSpectrum
 from orsia_foundations.time import TimeInterval
-from orsia_geometry.geolocation.pose import OpticalPoseModel
+from orsia_geometry.earth.geodetic import to_geocentric
+from orsia_geometry.frames import CartesianStates
+from orsia_geometry.geolocation.jitter import JitterHistory
+from orsia_geometry.geolocation.pose import OpticalMount, OpticalPoseModel, Platform
+from orsia_geometry.geolocation.status import GeolocationStatus
 from orsia_geometry.remap.grids.affine import RasterGrid
 from orsia_geometry.sights import FootprintDiscretization
 from orsia_instrument import (
@@ -137,14 +141,8 @@ def test_uniform_restart_and_independent_noise_configuration():
         inst.to_l1a(replace(raw, configuration="other"), plan)
     with pytest.raises(ValueError, match="rng"):
         inst.simulate_l0(Flat(), plan, pose_track=track(), noise=AcquisitionNoise(True))
-    calls = []
-
-    def jitter(pose, rng):
-        calls.append(pose)
-        return pose
-
     noise = AcquisitionNoise(
-        True, True, True, lambda t, rng: np.full(2, rng.normal(), dtype=np.float64), jitter
+        True, True, True, lambda t, rng: np.full(2, rng.normal(), dtype=np.float64)
     )
     rng = np.random.default_rng(42)
 
@@ -154,7 +152,7 @@ def test_uniform_restart_and_independent_noise_configuration():
         ).reads.dn
 
     first = acquire(rng)
-    assert not np.array_equal(first, acquire(rng)) and len(calls) == 2
+    assert not np.array_equal(first, acquire(rng))
     np.testing.assert_array_equal(first, acquire(np.random.default_rng(42)))
 
 
@@ -167,6 +165,79 @@ def test_realized_pose_does_not_retime_the_predicted_scan():
     np.testing.assert_array_equal(
         raw.reads.timing.accumulation_bounds_s, plan.resolve().accumulation_bounds_s
     )
+
+
+def _platform():
+    pose = track(motion=True)
+
+    def trajectory(times):
+        positions, _ = pose.evaluate(times)
+        velocity = np.zeros_like(positions)
+        velocity[:, 2] = 500
+        return CartesianStates(SPAN.epoch, "ITRF", times, positions, velocity)
+
+    return Platform(trajectory, validity=SPAN, frame="ITRF", attitude=lambda t: pose.evaluate(t)[1])
+
+
+def test_mounted_pixel_tracks_site_with_offset_tilt_and_reconstructed_attitude():
+    inst = FixedFilterImager(**setup((3, 3)), filter=A, optical_psf=PSF)
+    mount = OpticalMount(
+        np.array([2, 3, 4], dtype=np.float64),
+        np.array([[0.8, 0, 0.6], [0, 1, 0], [-0.6, 0, 0.8]], dtype=np.float64),
+    )
+    site = np.array([6378137, 0, 0], dtype=np.float64)
+    nominal = inst.mount_on(_platform(), mount=mount).stare_at(site, pixel_rc=(0, 2))
+    times = np.array([0, 0.01, 0.02], dtype=np.float64)
+    jitter = JitterHistory(
+        SPAN.epoch, times, np.array([[0, 0, 0], [0, 0.001, 0], [0, 0, 0]], dtype=np.float64)
+    )
+    actual = replace(nominal.platform, jitter=jitter)
+    mounted = inst.camera.mount_on(actual, mount=mount)
+    pixels = np.tile(np.array([0, 2], dtype=np.float64), (3, 1))
+    hit = mounted.detector_to_ground(
+        pixels, times, surface="ellipsoid", navigation=nominal.platform
+    )
+    assert np.all(hit.status == GeolocationStatus.OK)
+    np.testing.assert_allclose(
+        to_geocentric(*hit.ground_llh.T), np.broadcast_to(site, (3, 3)), atol=1e-7, rtol=0
+    )
+    realized = mounted.detector_to_ground(pixels, times, surface="ellipsoid")
+    assert np.linalg.norm(to_geocentric(*realized.ground_llh[1]) - site) > 400
+    with pytest.raises(ValueError, match="outside"):
+        mounted.stare_at(site, pixel_rc=(3, 1))
+
+
+def test_shared_motion_across_schedules_and_separate_navigation():
+    class Edge:
+        def spectrum(self, ray, t_s, lambda_nm):
+            return np.full_like(lambda_nm, 3.0 if ray.unit_direction[1] > 0.0001 else 1.0)
+
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF, exposure_s=0.005)
+    mount = OpticalMount(np.zeros(3, dtype=np.float64), np.eye(3, dtype=np.float64))
+    jitter = JitterHistory(
+        SPAN.epoch,
+        np.array([0, 0.01, 0.02], dtype=np.float64),
+        np.array([[0, 0.001, 0], [0, 0.002, 0], [0, 0.001, 0]], dtype=np.float64),
+    )
+    platform = replace(_platform(), jitter=jitter)
+    mounted = inst.mount_on(platform, mount=mount)
+    plan = mounted.plan_acquisition(along_track_gsd_m=5)
+    raw = mounted.simulate_l0(Edge(), plan)
+    a = inst.to_l1a(raw, plan)
+    b = mounted.to_l1b(a)
+    np.testing.assert_allclose(b.values, [3, 3], rtol=2e-5)
+    np.testing.assert_allclose(inst.predict(b, Edge()), 1, rtol=2e-5)
+    np.testing.assert_allclose(
+        inst.predict(mounted.to_l1b(a, navigation=platform), Edge()), 3, rtol=2e-5
+    )
+    second = replace(inst, filter=B).camera.mount_on(platform, mount=mount)
+    timing = regular_plan(inst, 0.01).resolve()
+    for order in (1, 5):
+        acquisition = second.acquisition(timing, time_samples_per_exposure=order)
+        np.testing.assert_allclose(
+            acquisition.charge(Edge()).electrons, 1.5 * acquisition.charge(Flat()).electrons
+        )
+    np.testing.assert_array_equal(mounted.simulate_l0(Edge(), plan).reads.dn, raw.reads.dn)
 
 
 def test_simulated_filter_and_gain_are_independent_of_flight_calibration():

@@ -135,6 +135,7 @@ geometry_exports = {
     "orsia_geometry.orbit.elements": "SGP4MeanElements",
     "orsia_data.products.orbits": "read_orbital_elements parse_orbital_elements",
     "orsia_geometry.frames": "CartesianStates frame_rotations transform_states transform_rays",
+    "orsia_geometry.orbital_data": "configure_orbital_data eop_coverage update_orbital_data",
     "orsia_geometry.orbit.ephemeris": "Ephemeris",
     "orsia_geometry.orbit.propagation.numerical": "NumericalPropagator",
     "orsia_geometry.orbit.propagation.sgp4": "SGP4Propagator",
@@ -145,6 +146,7 @@ geometry_exports = {
     "orsia_geometry.geolocation.rays": "GroundLocations rays_to_ground",
     "orsia_geometry.geolocation.pushbroom": "ScanPlaneCrossings solve_scan_plane_crossing",
     "orsia_geometry.geolocation.status": "GeolocationStatus",
+    "orsia_geometry.geolocation.travel": "ground_travel_clock projected_separation_m",
     "orsia_geometry.remap.contributions": "IdentifiedContribution IndexedContribution",
     "orsia_geometry.remap.raster": "Raster",
     "orsia_geometry.remap.status": "RemapStatus",
@@ -168,17 +170,21 @@ if module == "orsia_geometry":
 if (
     module in (
         "orsia_geometry",
+        "orsia_geometry.orbital_data",
         "orsia_geometry.orbit.elements",
         "orsia_geometry.orbit.ephemeris",
         "orsia_data.products.orbits",
         "orsia_geometry.orbit.propagation",
         "orsia_geometry.orbit.propagation.numerical",
+        "orsia_geometry.orbit.propagation.sgp4",
     )
     or module.startswith(("orsia_geometry.remap", "orsia_geometry.earth"))
 ):
     assert "satkit" not in sys.modules, f"{module} loaded the orbital backend"
 if module in ("orsia_geometry.orbit.ephemeris", "orsia_geometry.orbit.propagation"):
     assert not any(name.startswith("orsia_geometry.orbit.propagation.") for name in sys.modules)
+if module == "orsia_geometry.orbit.propagation.sgp4":
+    assert loaded.__all__ == ["SGP4Propagator"]
 if module == "orsia_geometry.orbit.propagation.numerical":
     from datetime import UTC, datetime
     from orsia_foundations.time import TimeInterval
@@ -202,7 +208,11 @@ if module == "orsia_geometry.remap.image.geolocated":
 if module.startswith("orsia_geometry.geolocation"):
     assert "satkit" not in sys.modules
     assert "orsia_instrument" not in sys.modules
-if module in ("orsia_geometry.geolocation.pose", "orsia_geometry.geolocation.rays"):
+if module in (
+    "orsia_geometry.geolocation.pose",
+    "orsia_geometry.geolocation.rays",
+    "orsia_geometry.geolocation.travel",
+):
     assert "orsia_geometry.geolocation.detector" not in sys.modules
 if module in ("orsia_atmosphere", "orsia_atmosphere.composition"):
     assert "orsia_data.products.atmosphere" not in sys.modules, "The core must not load readers"
@@ -272,6 +282,7 @@ if module.startswith("orsia_inverse"):
         "orsia_geometry.earth.footprints",
         "orsia_geometry.orbit.elements",
         "orsia_geometry.frames",
+        "orsia_geometry.orbital_data",
         "orsia_geometry.orbit.ephemeris",
         "orsia_geometry.orbit.propagation",
         "orsia_geometry.orbit.propagation.numerical",
@@ -282,6 +293,7 @@ if module.startswith("orsia_inverse"):
         "orsia_geometry.geolocation.paths",
         "orsia_geometry.geolocation.rays",
         "orsia_geometry.geolocation.status",
+        "orsia_geometry.geolocation.travel",
         "orsia_geometry.remap",
         "orsia_geometry.remap.contributions",
         "orsia_geometry.remap.raster",

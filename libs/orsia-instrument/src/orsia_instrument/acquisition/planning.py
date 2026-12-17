@@ -1,13 +1,11 @@
 """Plan detector acquisitions from predicted optical motion over WGS84."""
 
-from bisect import bisect_left
-from math import dist, isfinite, ulp
+from math import isfinite, ulp
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.optimize import brentq
 
-from orsia_geometry.earth.ellipsoid import WGS84_SEMIAXES_M, intersect_ellipsoid
+from orsia_geometry.geolocation.travel import ground_travel_clock, projected_separation_m
 
 from ..optics.filter_based import FilterBasedImager
 from ..optics.slit import SlitOptics
@@ -17,15 +15,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from orsia_foundations.arrays import FloatDenseMatrix
-    from orsia_foundations.pose import PoseTrack, Vector3
+    from orsia_foundations.pose import PoseTrack
     from orsia_foundations.time import TimeInterval
 
     from ..camera.model import GenericCamera
     from ..optics.model import OpticalInstrument
-
-
-# Resolve distances above the roundoff of Earth-centred float64 coordinates.
-_DISTANCE_EPS_M = 1e-8
 
 
 def plan_scan(
@@ -65,17 +59,13 @@ def plan_scan(
             pixels or timing, including overlap with the next frame start.
     """
     interval = pose_track.validity if scan_interval is None else scan_interval
-    if pose_track.earth_frame != "ITRF" or not pose_track.validity.contains(interval):
-        raise ValueError("a scan requires ITRF poses covering the interval")
-    if not 0 < interval.stop_s - interval.start_s < np.inf:
-        raise ValueError("a scan requires a finite positive time interval")
     if exposure_s is not None and (not 0 < exposure_s < np.inf or along_track_gap_m != 0):
         raise ValueError("fixed exposure_s must be finite and positive with zero along_track_gap_m")
 
     rays = _field_rays(instrument)
-    travel = _travel_clock(pose_track, rays[:1], interval)
+    arrival = ground_travel_clock(pose_track, rays[0], interval)
     bounds = _scan_frames(
-        pose_track, rays, interval, travel, along_track_gsd_m, along_track_gap_m, exposure_s
+        pose_track, rays, interval, arrival, along_track_gsd_m, along_track_gap_m, exposure_s
     )
     detector = schedule_frames(instrument.fpa.placement().detector, bounds, pixels)
     return AcquisitionPlan(epoch=interval.epoch, detector=detector)
@@ -108,80 +98,6 @@ def _field_rays(camera: GenericCamera[OpticalInstrument]) -> FloatDenseMatrix[np
     return rays / np.linalg.norm(rays, axis=1, keepdims=True)
 
 
-def _ground(
-    track: PoseTrack, t: float, rays: FloatDenseMatrix[np.float64]
-) -> FloatDenseMatrix[np.float64]:
-    origin, rotation = track.at(t)
-    if np.linalg.norm(origin / WGS84_SEMIAXES_M) <= 1:
-        raise ValueError("scan pupil must be above WGS84")
-    hit, points = intersect_ellipsoid(np.broadcast_to(origin, rays.shape), rays @ rotation.T)
-    if not hit.all():
-        raise ValueError("scan rays must intersect WGS84")
-    return points
-
-
-def _travel_clock(
-    track: PoseTrack, centre: FloatDenseMatrix[np.float64], interval: TimeInterval
-) -> Callable[[float], float]:
-    """Bracket first arrivals on an adaptive polyline, then solve within one chord.
-
-    Returns:
-        First arrival time in seconds for a distance in metres, infinity if unreached.
-    Raises:
-        ValueError: The trace has no resolvable ground motion.
-    """
-
-    def point(t: float) -> Vector3:
-        return _ground(track, t, centre)[0]
-
-    start, stop = interval.start_s, interval.stop_s
-    times = [start]
-    points = [point(start)]
-    travel = [0.0]
-    max_span = min(0.05, (stop - start) / 16)
-
-    def append_segment(end: float, right: Vector3) -> None:
-        begin, left = times[-1], points[-1]
-        mid = begin + (end - begin) / 2
-        chord = dist(left, right)
-        excess = 0.0
-        if begin < mid < end:
-            middle = point(mid)
-            excess = dist(left, middle) + dist(middle, right) - chord
-            if end - begin > max_span or excess > max(_DISTANCE_EPS_M, 1e-10 * chord):
-                append_segment(mid, middle)
-                append_segment(end, right)
-                return
-        times.append(end)
-        points.append(right)
-        # Halving a smooth segment divides the leading arc-length error by four.
-        # Without this correction, a scan ending exactly on a step loses a frame.
-        travel.append(travel[-1] + (chord + 4 * excess / 3))
-
-    append_segment(stop, point(stop))
-    if travel[-1] <= _DISTANCE_EPS_M:
-        raise ValueError("scan requires resolvable ground motion")
-
-    def arrival(target: float) -> float:
-        i = bisect_left(travel, target - _DISTANCE_EPS_M)
-        if i == len(travel):
-            return np.inf
-        if travel[i] <= target + _DISTANCE_EPS_M:
-            return times[i]
-        left = points[i - 1]
-        chord = dist(left, points[i])
-        correction = travel[i] - travel[i - 1] - chord
-
-        def residual(t: float) -> float:
-            partial = dist(left, point(t))
-            # The local arc correction is cubic in the distance from the left end.
-            return travel[i - 1] + (partial + correction * (partial / chord) ** 3) - target
-
-        return brentq(residual, times[i - 1], times[i], xtol=1e-13)
-
-    return arrival
-
-
 def _scan_frames(
     track: PoseTrack,
     rays: FloatDenseMatrix[np.float64],
@@ -196,8 +112,7 @@ def _scan_frames(
     while start < interval.stop_s:
         step = step_m
         if step is None:
-            left, right = _ground(track, start, rays[1:])
-            step = dist(left, right)
+            step = projected_separation_m(track, rays[1], rays[2], start)
         if not (isfinite(step) and 0 <= gap_m < step):
             raise ValueError("require finite 0 <= along_track_gap_m < along_track_gsd_m")
         travelled += step
