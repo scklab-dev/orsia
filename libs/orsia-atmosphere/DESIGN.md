@@ -60,7 +60,7 @@ $$
 u=\frac{\ln(p/p_0)}{\ln(p_1/p_0)},\qquad f(p)=(1-u)f_0+uf_1.
 $$
 
-A single knot supports only an exact match. For $a\ge b>0$ with $a-b<b$, the log ratio uses `log1p` of $(a-b)/b$ to preserve close pressure differences. The [hydrostatic constructor](src/orsia_atmosphere/hydrostatic.py) requires exact alignment with the positive weather knots and checks collocation when both profiles specify a point and time.
+A single knot supports only an exact match. For $a\ge b>0$ with $a-b<b$, the log ratio uses `log1p` of $(a-b)/b$ to preserve close pressure differences. The interpolator computes both log distances to the target. It divides the shorter distance by their sum to get the smaller weight and subtracts that weight from one to get the larger weight. This preserves a small contribution even when the larger weight rounds to one. The [hydrostatic constructor](src/orsia_atmosphere/hydrostatic.py) requires exact alignment with the positive weather knots and checks collocation when both profiles specify a point and time.
 
 At each knot, specific humidity $0\le q<1$ in kg/kg supplies all water. Each non-water gas has a fraction $0\le f_i\le1$ on its own declared basis. Let $M_d,M_w,M_i$ be the [dry-air and water molar masses](../orsia-foundations/src/orsia_foundations/constants.py) and the supplied gas molar mass for a mass fraction, in kg/mol. The amounts per kg of moist air in mol/kg are
 

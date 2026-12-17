@@ -201,7 +201,15 @@ def sample_table(field: TabulatedPupilRadiance) -> PointwisePupilRadiance:
         values = np.full(query.shape, np.nan, dtype=np.float64)
         for segment in table.segments:
             points = segment.points
-            inside = (native >= points[0]) & (native <= points[-1])
+            # Compare support in query space. Two adjacent wavelengths can round
+            # to the same wavenumber on opposite sides of a discontinuity.
+            if inverse:
+                with np.errstate(over="ignore"):
+                    lower = NM_PER_CM / np.float64(points[-1])
+                    upper = NM_PER_CM / np.float64(points[0])
+                inside = (nm >= lower) & (nm <= upper)
+            else:
+                inside = (nm >= points[0]) & (nm <= points[-1])
             values[inside] = np.interp(native[inside], points, segment.density)
         if np.isnan(values).any():
             return RadianceStatus.OUTSIDE_SPECTRAL_SUPPORT

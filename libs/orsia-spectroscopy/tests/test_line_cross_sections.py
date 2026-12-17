@@ -67,6 +67,22 @@ def test_lorentz_cross_sections_use_shifted_wings_and_explicit_layer_states() ->
     assert actual.dtype == np.float64
 
 
+def test_rounded_window_does_not_extend_line_support() -> None:
+    points = np.array([1000.125, 1000.625], dtype=np.float64)
+    cutoff = float(np.nextafter(0.5, 0.0))
+    assert points[0] + cutoff == points[1] and points[1] - points[0] > cutoff
+    actual = evaluate_line_cross_sections(
+        _reference(),
+        SpectralGrid(SpectralCoordinate.WAVENUMBER_CM1, points),
+        pressure_pa=np.array([101325.0], dtype=np.float64),
+        temperature_k=np.array([296.0], dtype=np.float64),
+        profile="lorentz",
+        wing_cutoff_cm1=cutoff,
+        max_abs_pressure_shift_ref_cm1=0.125,
+    )
+    assert actual[0, 0] > 0 and actual[0, 1] == 0
+
+
 def test_doppler_is_gaussian_and_voigt_matches_an_independent_convolution() -> None:
     p = 1013.25
     centre = 1000.0 + 0.00125

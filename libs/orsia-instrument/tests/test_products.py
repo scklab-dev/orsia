@@ -1018,7 +1018,34 @@ def test_missing_terrain_differs_from_an_empty_band():
         mounted.stare_at(GroundPoint(0, 0), pixel_rc=(0, 0), dem=terrain)
 
 
-def test_motion_bounds_and_sequence_with_distinct_sites():
+def test_missing_dn_does_not_change_later_increment_noise():
+    inst = FixedFilterImager(**setup(), filter=A, optical_psf=PSF)
+    cycle = CollectionCycle(
+        pixel=PixelAddress("chip", 0, 0),
+        reset_end_s=0.0,
+        reads=tuple(
+            ScheduledRead(read_id=i, read_time_s=t) for i, t in enumerate((0.005, 0.010, 0.015))
+        ),
+    )
+    plan = AcquisitionPlan(epoch=SPAN.epoch, detector=DetectorSchedule(cycles=(cycle,)))
+    raw = inst.simulate_l0(Flat(), plan, pose_track=track())
+    for fill in (0, 65535):
+        reads = replace(
+            raw.reads,
+            dn=np.array([fill, 110, 210], dtype=np.uint32),
+            received=np.array([False, True, True]),
+        )
+        a = inst.to_l1a(replace(raw, reads=reads), plan)
+        assert [s.status for s in a.samples] == [Status.MISSING_READ] * 2 + [Status.VALID]
+        assert a.samples[2].signal == pytest.approx(99.5)
+        assert a.errors.covariance is not None
+        assert a.errors.covariance[2, 2] == pytest.approx(100 + 2 * 2**2)
+
+
+@pytest.mark.parametrize(
+    "last_read, nominal_start, count", [(0.005, 0.015, 2), (0.018, 0.015, 1), (0.015, 0.001, 2)]
+)
+def test_motion_bounds_and_sequence_with_distinct_sites(last_read, nominal_start, count):
     platform, initial = certified(_platform())
 
     def bounded(law, interval):
@@ -1033,14 +1060,22 @@ def test_motion_bounds_and_sequence_with_distinct_sites():
     mosaic = FilterMosaic([[A]], pixels_per_block_rc=(1, 1))
     inst = MosaicImager(**setup(), mosaic=mosaic, swath=SWATH, optical_psf=PSF)
 
-    def command(t, y):
+    def command(t, y, start, read):
         grid = RasterGrid("EPSG:3857", (4, 0, -2, 0, 4, y - 2), (1, 1))
-        sequence = TimeInterval(SPAN.epoch, t, t + 0.002)
+        sequence = TimeInterval(SPAN.epoch, start, t + 0.002)
+        cycle = CollectionCycle(
+            pixel=PixelAddress("chip", 0, 0),
+            reset_end_s=t,
+            collection_stop_s=t + 0.002,
+            reads=(ScheduledRead(read_id=0, read_time_s=read),),
+        )
         return ScanCommand(
-            AcquisitionMode(sequence=sequence, period_s=0.002, exposure_s=0.002), grid=grid
+            AcquisitionMode(sequence=sequence, schedule=DetectorSchedule(cycles=(cycle,))),
+            grid=grid,
         )
 
-    one, two = command(0.003, -3.0), command(0.015, 3.0)
+    one = command(0.003, -3.0, 0.003, last_read)
+    two = command(0.015, 3.0, nominal_start, 0.017)
     planner = OrbitPlanner(
         mounted=inst.mount_on(platform, mount=IDENTITY),
         initial_platform_state=initial,
@@ -1053,10 +1088,11 @@ def test_motion_bounds_and_sequence_with_distinct_sites():
         for y in (-3, 3)
     }
     result = planner.plan_orbit(requests=requests)
-    assert result.explored == (one, two)
-    assert len(result.scans) == 2
-    assert all(r.satisfied for r in result.reports.values())
-    assert result.scans[1].platform_check.phases[0][0].start_s == 0.005
+    assert result.explored == ((one, two) if nominal_start > 0.003 else (two, one))
+    assert len(result.scans) == count
+    assert sum(r.satisfied for r in result.reports.values()) == count
+    if count == 2:
+        assert result.scans[1].platform_check.phases[0][0].start_s == 0.005
 
 
 def _forecast_instruments():

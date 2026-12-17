@@ -109,8 +109,11 @@ class DetectorNoise:
                 offset[i] = offset[list(group)].sum() / l0.scale
                 dark[i] = dark[list(group)].sum()
                 variance[i] = variance[list(group)].sum()
-        charge = (l0.reads.dn - offset) * gain
-        shot = np.maximum(0, charge - dark) * self.photon_shot + dark * self.dark_shot
+        # Lost reads retain their timing, but their DN contain no charge information.
+        received = l0.reads.received
+        charge = (l0.reads.dn[received] - offset[received]) * gain[received]
+        shot = dark * self.dark_shot
+        shot[received] += np.maximum(0, charge - dark[received]) * self.photon_shot
         covariance = _read_covariance(t, gain, variance, shot)
         errors = JointErrors(np.zeros(len(gain), dtype=np.float64), covariance)
         if self.electronics is not None:

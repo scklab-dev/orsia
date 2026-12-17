@@ -9,7 +9,7 @@ from scipy.integrate import quad_vec
 from scipy.special import log_ndtr, logsumexp
 
 from .puffs.population import GaussianPuffs
-from .stationary import StationaryGaussianPlume, stationary_shape
+from .stationary import StationaryGaussianPlume, _rise_parameters, stationary_shape
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -141,7 +141,7 @@ def _quadrature(
         epsrel=rtol,
         epsabs=atol,
         norm="max",
-        limit=512,
+        limit=512 + len(points or ()),
         points=points,
         cache_size=8_000_000,
         workers=1,
@@ -320,9 +320,45 @@ def _stationary_pixels(
                 out[1] += weight[:, None] * j / scale
             return out
 
-        result += _quadrature(integrand, 0.0, 1.0, _RTOL, _ATOL / 2)
+        cuts = _rise_breaks(field, lower, upper, start, stop, width_at_zero, fraction)
+        result += _quadrature(integrand, 0.0, 1.0, _RTOL, _ATOL / 2, cuts)
     result[1] *= scale
     return result
+
+
+def _rise_breaks(
+    field: StationaryGaussianPlume,
+    lower: FloatArray[np.float64],
+    upper: FloatArray[np.float64],
+    start: Float64Vector,
+    stop: Float64Vector,
+    width_at_zero: Float64Vector,
+    fraction: Float64Vector,
+) -> list[float]:
+    """Locate layer crossings and their Gaussian shoulders in the mapped interval.
+
+    Returns:
+        Distinct quadrature breaks in increasing order for the cell block.
+    """
+    coefficient, final = _rise_parameters(field)
+    if coefficient == 0 or np.all(stop <= field.source_regularization_m):
+        return []
+    # Invert the rising part of the Briggs law at each terrain-clipped face.
+    base = field.ground_altitude_m + field.stack_height_m
+    heights = np.column_stack((lower, upper)) - base
+    cells, faces = np.nonzero((heights > 0) & (heights <= final))
+    rise = heights[cells, faces]
+    distance = (rise / coefficient) ** 1.5
+    _, _, sigma = stationary_shape(field, distance)
+    # A crossing alone leaves the tails next to a potentially very long interval.
+    offsets = np.array([-8, 0, 8], dtype=np.float64)
+    levels = np.clip(rise[:, None] + sigma[:, None] * offsets, 0, final)
+    delta = (levels / coefficient) ** 1.5 - start[cells, None]
+    rows, cols = np.nonzero((delta > 0) & (delta < (stop - start)[cells, None]))
+    length = delta[rows, cols]
+    indices = cells[rows]
+    t = length / (width_at_zero[indices] + length * fraction[indices])
+    return np.unique(t).tolist()
 
 
 def _stationary_mapping(

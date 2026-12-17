@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -246,6 +247,12 @@ def test_pupil_ray_checks_frame_time_and_retains_float64_vectors():
     pose.earth_frame = "ITRF"
     with pytest.raises(ValueError, match="epoch"):
         pupil_ray(pose, direction, 0, epoch=EPOCH + timedelta(days=1))
+    repeated = datetime(2024, 10, 27, 1, 30, tzinfo=ZoneInfo("Europe/London"), fold=1)
+    pose.validity = TimeInterval(repeated, 0, 1)
+    with pytest.raises(ValueError, match="epoch"):
+        pupil_ray(pose, direction, 0, epoch=repeated.replace(fold=0))
+    pupil_ray(pose, direction, 0, epoch=datetime(2024, 10, 27, 1, 30, tzinfo=UTC))
+    pose.validity = TimeInterval(EPOCH, 0, 1)
     with pytest.raises(ValueError, match="interval"):
         pupil_ray(pose, direction, np.inf, epoch=EPOCH)
     with pytest.raises(ValueError, match="float64"):

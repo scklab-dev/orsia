@@ -87,10 +87,10 @@ class OrbitPlan:
     """Best complete sequence found on the explored commands.
 
     Attributes:
-        scans: Accepted predictions in chronological order.
+        scans: Accepted predictions in order of first integration.
         reports: One report per requested identifier.
         phases: Ordered platform laws including slews and idle time through orbit end.
-        explored: Commands in stable chronological order.
+        explored: Commands in stable order of nominal sequence start.
         status: Passed only if a complete path exists, including the idle case.
     """
 
@@ -144,16 +144,20 @@ class OrbitPlanner:
             ValueError: Incompatible commands or timing.
         """
         commands = tuple(sorted(self.commands, key=lambda c: c.mode.sequence.start_s))
-        candidates = [_evaluate(self, c, requests) for c in commands]
+        candidates = []
         reasons = dict.fromkeys(requests, "failed: no qualifying observation")
-        for _, failures in candidates:
+        for command in commands:
+            (scan, admitted), failures = _evaluate(self, command, requests)
+            if scan.integrations is not None and scan.integrations.stop_s <= self.stop_s:
+                candidates.append((scan, admitted))
             for key, reason in failures.items():
                 _diagnose(reasons, key, reason)
+        candidates.sort(key=lambda pair: pair[0].integrations.start_s)
         best = None
         rank = None
         status = "failed"
         for scans, reports, end in _branches(
-            self, candidates, self.initial_platform_state, reasons
+            self, candidates, self.initial_platform_state, reasons, {}
         ):
             if end.status != "passed":
                 if end.status == "unverified":
@@ -185,15 +189,31 @@ def _diagnose(reasons, key, reason):
         reasons[key] = reason
 
 
-def _branches(planner, candidates, state, reasons):
+def _reserve_pixels(scan, busy):
+    # A delayed read constrains the next reset, not the next platform slew.
+    start = scan.integrations.start_s
+    pending = {pixel: end for pixel, end in busy.items() if end > start}
+    for cycle in scan.plan.detector.cycles:
+        pixel = cycle.pixel
+        if pixel in busy and busy[pixel] > cycle.reset_end_s:
+            return None
+        # Cycles within a scan are already validated, but can be in any order.
+        end = cycle.reads[-1].read_time_s
+        if end > scan.integrations.stop_s:
+            pending[pixel] = end
+    return pending
+
+
+def _branches(planner, candidates, state, reasons, busy):
     if not candidates:
         end = TimeInterval(state.epoch, planner.stop_s, planner.stop_s)
         yield (), {}, check_platform(planner.mounted.platform, state, end)
         return
-    (scan, admitted), _ = candidates[0]
+    scan, admitted = candidates[0]
     rest = candidates[1:]
-    yield from _branches(planner, rest, state, reasons)
-    if scan.integrations is None or scan.integrations.stop_s > planner.stop_s:
+    yield from _branches(planner, rest, state, reasons, busy)
+    pending = _reserve_pixels(scan, busy)
+    if pending is None:
         return
     check = check_platform(scan.mounted.platform, state, scan.integrations)
     if check.status != "passed":
@@ -201,7 +221,7 @@ def _branches(planner, candidates, state, reasons):
             _diagnose(reasons, key, f"{check.status}: {check.reason}")
         return
     accepted = replace(scan, platform_check=check)
-    for tail, reports, end in _branches(planner, rest, check.final_state, reasons):
+    for tail, reports, end in _branches(planner, rest, check.final_state, reasons, pending):
         updated = reports.copy()
         for key, report in admitted.items():
             if key not in updated or report.cost <= updated[key].cost:

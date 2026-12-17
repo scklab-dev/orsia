@@ -114,6 +114,20 @@ def stationary_shape(
         Centre altitude, crosswind sigma and vertical sigma, all in metres.
     """
     d = np.maximum(distance_m, model.source_regularization_m)
+    coefficient, final = _rise_parameters(model)
+    rise = np.minimum(coefficient * d ** (2 / 3), final)
+    centre = model.ground_altitude_m + model.stack_height_m + rise
+    sy = 0.08 * d / np.sqrt(1 + 0.0001 * d)
+    sz = np.maximum(0.06 * d / np.sqrt(1 + 0.0015 * d), model.stack_inside_diameter_m / 2)
+    return centre, sy, sz
+
+
+def _rise_parameters(model: StationaryGaussianPlume) -> tuple[float, float]:
+    """Compute the Briggs rise parameters for the stack and wind.
+
+    Returns:
+        Coefficient of distance to the power 2/3 and the rise cap in metres.
+    """
     buoyancy = (
         9.80665
         * model.stack_exit_velocity_m_s
@@ -124,8 +138,4 @@ def stationary_shape(
     final = (
         21.425 * buoyancy**0.75 if buoyancy < 55 else 38.71 * buoyancy**0.6
     ) / model.wind_speed_m_s
-    rise = np.minimum(1.6 * buoyancy ** (1 / 3) * d ** (2 / 3) / model.wind_speed_m_s, final)
-    centre = model.ground_altitude_m + model.stack_height_m + rise
-    sy = 0.08 * d / np.sqrt(1 + 0.0001 * d)
-    sz = np.maximum(0.06 * d / np.sqrt(1 + 0.0015 * d), model.stack_inside_diameter_m / 2)
-    return centre, sy, sz
+    return 1.6 * buoyancy ** (1 / 3) / model.wind_speed_m_s, final

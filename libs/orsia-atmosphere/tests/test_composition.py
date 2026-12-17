@@ -128,6 +128,28 @@ def test_float32_collocation_handles_knots_closer_than_logarithm_rounding() -> N
     np.testing.assert_allclose(result, [0.1875], rtol=2 * float(np.finfo(np.float32).eps))
 
 
+def test_float32_collocation_retains_small_weight_near_high_pressure() -> None:
+    co2 = GasSpecies("CO2")
+    point = GeographicPoint(50.5, 350.5)
+    fraction = GasFraction(np.array([0, 0.0004], dtype=np.float32), "dry_air_mole")
+    composition = PressureGasProfile(
+        np.array([100000.015625, 30000], dtype=np.float32),
+        {co2: fraction},
+        valid_time=TIME,
+        location=point,
+    )
+    weather = PressureProfile(
+        np.array([100000], dtype=np.float32),
+        np.full(1, 280, np.float32),
+        np.zeros(1, np.float32),
+        valid_time=TIME,
+        location=point,
+    )
+    expected = 0.0004 * np.log1p(0.015625 / 100000) / np.log(100000.015625 / 30000)
+    actual = collocate_gas_fractions(composition, weather).gas_fractions[co2].values
+    np.testing.assert_allclose(actual, [expected], rtol=2e-6, atol=0)
+
+
 def test_collocation_on_a_single_knot_owns_result() -> None:
     co2 = GasSpecies("CO2")
     pressure = np.array([100_000.0], dtype=np.float64)

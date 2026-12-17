@@ -100,6 +100,13 @@ def test_projected_sheared_grid_uses_half_pixels_and_inverts_in_its_own_crs():
     np.testing.assert_array_equal(identity.positions_rc[0, 0], [0, 0])
 
 
+def test_centres_wrap_across_antimeridian():
+    raster = RasterGrid("EPSG:4326", (1, 0, 179, 0, 1, -0.5), (1, 2))
+    centres = CenterGrid.from_raster(raster)
+    np.testing.assert_allclose(centres.lon, [[179.5, -179.5]], rtol=0, atol=1e-13)
+    np.testing.assert_array_equal(centres.lat, [[0, 0]])
+
+
 def test_wgs84_centres_convert_affine_validate_and_distinguish_gaps_from_ambiguity():
     raster = RasterGrid("EPSG:4326", (2, 0.5, 3, 0.25, -2, 10), (1, 2))
     centers = CenterGrid.from_raster(raster)

@@ -128,7 +128,10 @@ def evaluate_line_cross_sections(
                     shape *= (margin * (wing_cutoff_cm1 + distance)) / (
                         wing_cutoff_cm1**2 + gamma[layer] ** 2
                     )
-                result[layer, window] += strength[layer] * (shape - pedestal[layer])
+                # Rounded search bounds can include a point beyond the shifted wing.
+                profile_values = shape - pedestal[layer]
+                profile_values[np.abs(offset) > wing_cutoff_cm1] = 0.0
+                result[layer, window] += strength[layer] * profile_values
     if not np.isfinite(result).all():
         raise ValueError("line evaluation produced nonfinite cross sections")
     return result

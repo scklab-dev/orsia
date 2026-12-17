@@ -35,6 +35,24 @@ def view(values):
     return ImageView(values, np.isfinite(values))
 
 
+def test_photometric_rank_uses_only_current_cell():
+    r, c = np.indices((6, 6), dtype=np.float64)
+    moving = c.copy()
+    moving[1] += 1
+    valid = (r >= 2) & (r <= 3) & (c >= 2) & (c <= 3)
+    fit = PhotometricTranslation(0.1, 4, residual_sigma=1.0).estimate(
+        ImageView(c + 0.25, valid), view(moving), initial=seed([2e-6, 0.25])
+    )
+    assert isinstance(fit, FitRejection) and fit.reason == "unidentifiable"
+
+
+def test_correspondences_reject_negative_variance_within_eigenvalue_tolerance():
+    points = arr([[0, 0]])
+    block = np.diag(np.array([-1e-6, 1, 1.01e-6, 1], dtype=np.float32))
+    with pytest.raises(ValueError, match="variance"):
+        PointCorrespondences(points, points, block[None])
+
+
 def seed(delta, covariance=None):
     return TransformEstimate.from_translation(
         arr(delta), PixelBounds((0, 0), (100, 100)), covariance

@@ -142,6 +142,26 @@ def test_rapid_removal_conserves_tail_mass_in_wide_and_split_cells(source, split
     assert np.sum(first.ravel() * area) == pytest.approx(15 * expected_mass.sum(), rel=1e-8)
 
 
+@pytest.mark.parametrize("lifetime", [None, 20.0])
+def test_rising_plume_layer_crossing_is_invariant_to_cell_splits(lifetime):
+    field = plume(
+        wind_speed_m_s=0.7,
+        source_regularization_m=1,
+        stack_height_m=40,
+        stack_exit_velocity_m_s=30,
+        stack_exit_temperature_k=600,
+        removal_timescale_s=lifetime,
+    )
+
+    def totals(x):
+        mass, first = moments(field, x=x, y=(-10, 10), z=(64, 67))
+        return np.stack((mass.ravel(), first.ravel())) @ (20 * np.diff(x))
+
+    fine = totals(f64([1, 2, 3, 4, 5, 6, 10, 20, 100, 1000, 6001]))
+    assert fine[0] > 1 and 64 < fine[1] / fine[0] < 67
+    np.testing.assert_allclose(totals(f64([1, 6001])), fine, rtol=1e-7, atol=0)
+
+
 def test_stationary_removal_matches_direct_quadrature_on_clipped_cross_section():
     field = plume(source_regularization_m=2, stack_height_m=3, removal_timescale_s=20)
     mass, first = moments(field, x=(12, 87), y=(1, 4), z=(1, 4), relief=[[1.5]])

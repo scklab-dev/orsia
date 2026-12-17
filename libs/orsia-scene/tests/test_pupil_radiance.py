@@ -73,6 +73,26 @@ def test_table_interpolates_in_native_coordinate_before_density_conversion():
     np.testing.assert_array_equal(field.spectrum(RAY, 0, query), np.zeros_like(query))
 
 
+def test_table_discontinuity_distinguishes_adjacent_wavelengths():
+    class Table:
+        def tabulated_spectrum(self, ray, t_s):
+            return TabulatedRadianceSpectrum(
+                CM1,
+                tuple(
+                    RadianceSegment(
+                        np.array([a, a + 500], dtype=np.float64),
+                        np.full(2, value, dtype=np.float64),
+                    )
+                    for a, value in ((16000, 1), (16500, 2))
+                ),
+            )
+
+    edge = 1e7 / 16500
+    query = np.array([np.nextafter(edge, 0), edge, np.nextafter(edge, np.inf)], dtype=np.float64)
+    actual = sample_table(Table()).spectrum(RAY, 1, query)
+    np.testing.assert_allclose(actual, np.array([2, 2, 1], dtype=np.float64) * 1e7 / query**2)
+
+
 def solar_column(dtype, *, azimuth=67):
     points = np.array([500, 600, 700], dtype=dtype)
     grid = SpectralGrid(NM, points)

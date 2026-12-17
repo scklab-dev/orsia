@@ -275,6 +275,8 @@ def snapshot_covariance(values: FloatArray[Float], size: int) -> FloatArray[Floa
     cov = snapshot_float_array(values)
     if cov.shape != (size, size) or not np.isfinite(cov).all():
         raise ValueError("covariance must be finite and match the number of coordinates")
+    if np.any(cov.diagonal() < 0):
+        raise ValueError("covariance must have nonnegative variances and be positive semidefinite")
     scale = np.max(np.abs(cov), initial=0)
     if scale:
         normal = cov.astype(np.float64) / scale

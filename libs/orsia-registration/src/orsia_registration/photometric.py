@@ -114,10 +114,25 @@ def fit_local_translation(
     fit = least_squares(residual, start, bounds=(low, high), jac="3-point")
     if not fit.success or np.any(fit.active_mask):
         return FitRejection("non_convergence", "photometric solution failed or hit a search bound")
-    jac = np.asarray(fit.jac, dtype=np.float64)
+    # The solver's finite differences can straddle a knot outside the fitted cell.
+    points = (rc + fit.x[:2]) - origin
+    jac = _bilinear_gradient(raster, points)
+    if gain_offset:
+        jac = np.column_stack((fit.x[2] * jac, _sample(raster, points), np.ones_like(target)))
+    jac /= sigma
     if np.linalg.matrix_rank(jac) < len(start):
         return FitRejection("unidentifiable", "photometric model is rank deficient")
     return LocalTranslationFit(np.asarray(fit.x[:2], dtype=np.float64), jac, _bounds(rc))
+
+
+def _bilinear_gradient(raster: NDArray[np.float64], rc: NDArray[np.float64]) -> NDArray[np.float64]:
+    # At a knot use the cell on the increasing side, except at the upper edge.
+    lower = np.minimum(np.floor(rc).astype(np.intp), np.asarray(raster.shape) - 2)
+    r, c = lower.T
+    dr, dc = (rc - lower).T
+    a, b = raster[r, c], raster[r, c + 1]
+    d, e = raster[r + 1, c], raster[r + 1, c + 1]
+    return np.column_stack(((1 - dc) * (d - a) + dc * (e - b), (1 - dr) * (b - a) + dr * (e - d)))
 
 
 def _normalize_intensities(

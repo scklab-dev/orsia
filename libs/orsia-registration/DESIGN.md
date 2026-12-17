@@ -69,7 +69,11 @@ $$
 
 With `residual_sigma`, $\sigma$ is the supplied standard deviation of intensity differences. Otherwise both images use a common divisor: the largest absolute value among the retained targets and their enclosing moving search patch, or one if all are zero. The fit then uses $\sigma=1$ in scaled units.
 
-SciPy's bounded `least_squares` uses a three-point numerical Jacobian $J$ of the scaled residuals and updates the parameters by trust-region steps. Its default stopping tests use tolerances of $10^{-8}$ on the cost change, step size and scaled gradient. The method rejects solver failure, an active bound or deficient column rank. For independent, identically distributed residuals of known standard deviation, the translation covariance in $\mathrm{pixel}^2$ is the leading $2\times2$ block of $(J^TJ)^{-1}$. It remains unknown without `residual_sigma` or when either displacement component lies within $10^{-6}$ pixel of an integer, where the interpolation slope can change. This local estimate excludes uncertainty about competing alignments.
+SciPy's bounded `least_squares` uses three-point numerical derivatives for its trust-region steps. Its default stopping tests use tolerances of $10^{-8}$ on the cost change, step size and scaled gradient. The method rejects solver failure or an active bound.
+
+For rank and covariance, a numerical step across a cell boundary can introduce a slope from a different cell. The fit instead differentiates the bilinear interpolant in the fitted cell. At a knot it takes the increasing side except at the upper image edge. For $x=p+d$ the residual Jacobian row is $J_p=(g\partial_r B_M(x),g\partial_c B_M(x),B_M(x),1)/\sigma$, omitting the last two entries for fixed gain and offset. Deficient column rank gives `unidentifiable`.
+
+For independent, identically distributed residuals of known standard deviation, the translation covariance in $\mathrm{pixel}^2$ is the leading $2\times2$ block of $(J^TJ)^{-1}$. It remains unknown without `residual_sigma` or when either displacement component lies within $10^{-6}$ pixel of an integer, where the interpolation slope can change. This local estimate excludes uncertainty about competing alignments.
 
 ### Reference corners and local matches
 

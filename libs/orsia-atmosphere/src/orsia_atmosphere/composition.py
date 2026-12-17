@@ -157,12 +157,18 @@ def collocate_gas_fractions[P: Float](
         knots = source[::-1]
         right = np.clip(np.searchsorted(knots, target, side="right"), 1, knots.size - 1)
         low, high = knots[right - 1], knots[right]
-        weight = _log_pressure_distance(low, target) / _log_pressure_distance(low, high)
+        # Form the small weight directly even when the opposite weight rounds to one.
+        from_low = _log_pressure_distance(low, target)
+        from_high = _log_pressure_distance(target, high)
+        near_low = from_low <= from_high
+        small = np.minimum(from_low, from_high) / (from_low + from_high)
+        low_weight = np.where(near_low, 1 - small, small)
+        high_weight = np.where(near_low, small, 1 - small)
         fractions = {
             species: replace(
                 fraction,
-                values=(1 - weight) * fraction.values[::-1][right - 1]
-                + weight * fraction.values[::-1][right],
+                values=low_weight * fraction.values[::-1][right - 1]
+                + high_weight * fraction.values[::-1][right],
             )
             for species, fraction in composition.gas_fractions.items()
         }

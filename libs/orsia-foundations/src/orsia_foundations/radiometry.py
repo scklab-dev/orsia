@@ -1,6 +1,7 @@
 """Define incident pupil radiance and the spectral support of tabulated fields."""
 
 from dataclasses import dataclass
+from datetime import UTC
 from enum import IntEnum
 from itertools import pairwise
 from math import isfinite
@@ -221,7 +222,8 @@ def pupil_ray(
     """
     if pose.earth_frame != "ITRF":
         raise ValueError("the pose must use ITRF")
-    if epoch != pose.validity.epoch:
+    validate_utc_epoch(epoch)
+    if epoch.astimezone(UTC) != pose.validity.epoch.astimezone(UTC):
         raise ValueError("the ray and pose must use the same UTC epoch")
     if not pose.validity.contains_time(t_s):
         raise ValueError("time must lie in the closed pose interval")

@@ -53,13 +53,15 @@ class CenterGrid:
         """Transform affine half-pixel centres to WGS84 degrees.
 
         Returns:
-            Centres in raster order, with paired NaNs for local transform failures.
+            Centres in raster order, with longitudes wrapped to [-180, 180] degrees
+            and paired NaNs for local transform failures.
         Raises:
             ValueError: No suitable horizontal CRS transformation is available.
         """
         flat = np.arange(prod(raster.shape), dtype=np.intp)
         lat, lon, valid = wgs84_centres(raster, prepare_wgs84_transform(raster), flat)
-        ordered = tuple(
-            np.rad2deg(np.where(valid, x, np.nan)).reshape(raster.shape) for x in (lat, lon)
-        )
-        return cls(*ordered)
+        latitude = np.rad2deg(np.where(valid, lat, np.nan))
+        longitude = np.rad2deg(np.where(valid, lon, np.nan))
+        wrap = np.abs(longitude) > 180
+        longitude[wrap] = (longitude[wrap] + 180) % 360 - 180
+        return cls(latitude.reshape(raster.shape), longitude.reshape(raster.shape))
